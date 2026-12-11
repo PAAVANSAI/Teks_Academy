@@ -15,7 +15,7 @@ export function Navbar() {
           </div>
           <div>
             <span className="text-base font-semibold tracking-tight text-slate-900">
-              CloudAssess
+              Teks Academy
             </span>
             <span className="hidden sm:inline-block ml-2 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600">
               Proctored Exam Portal

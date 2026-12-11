@@ -92,7 +92,7 @@ export function ExamCompletionScreen({
               </div>
               <div>
                 <span className="block text-sm font-bold tracking-tight text-slate-900">
-                  CloudAssess Official Scorecard
+                  Teks Academy Official Scorecard
                 </span>
                 <span className="block text-[11px] text-slate-500">
                   Verified Student Assessment Report

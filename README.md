@@ -1,4 +1,4 @@
-# CloudAssess — Real-Time Proctored Online Exam Portal
+# Teks Academy — Real-Time Proctored Online Exam Portal
 
 A production-ready, real-time online examination and multi-assessment portal built with **React (Vite), TypeScript, Tailwind CSS, Framer Motion, Lucide React, and Firebase (Firestore + Authentication)**, pre-loaded with **10 realistic AWS Solutions Architect / Cloud Practitioner questions** and ready for free deployment on **Vercel**.
 
@@ -104,12 +104,12 @@ A production-ready, real-time online examination and multi-assessment portal bui
      cp .env.example .env
      ```
    - Paste your Firebase credentials into `.env` (`VITE_FIREBASE_*`).
-   - *(Optional)* Leave `.env` empty to test immediately in **Local Demo Mode** (Demo Admin login: `admin@cloudassess.demo` / `admin123`).
+   - *(Optional)* Leave `.env` empty to test immediately in **Local Demo Mode** (Super Admin login: `TeksacademyD@gmail.com` / `TeksacademY@2026`).
 3. Start the dev server:
    ```bash
    npm run dev
    ```
-4. Once logged into `/admin` with your Firebase Admin account, click **Seed Default AWS Assessment** (if Firestore `exams` is empty) or create your own assessments.
+4. Once logged into `/admin` with your Super Admin account, click **Load TCRA Exam & Papers** (if Firestore `exams` is empty) or create your own assessments.
 
 ---
 

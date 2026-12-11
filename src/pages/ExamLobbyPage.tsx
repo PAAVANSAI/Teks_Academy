@@ -300,7 +300,7 @@ export function ExamLobbyPage() {
           <div className="max-w-2xl">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm">
               <Lock className="h-3.5 w-3.5 text-slate-900" />
-              Institute Proctored Assessment Portal
+              Teks Academy Proctored Assessment Portal
             </span>
             <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
               Select Exam, Subject & Enter Details
