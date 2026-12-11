@@ -157,12 +157,14 @@ export function DataScienceColabCard({
     void resetColabKernel(mountedFiles, (msg) => {
       if (!cancelled) setRuntimeStatus(msg);
     })
-      .then(() => {
+      .then(({ seabornReady }) => {
         if (cancelled) return;
         setRuntimeReady(true);
         setRuntimeError(null);
         setRuntimeStatus(
-          'Connected • Python 3 (pandas, numpy, matplotlib, seaborn)'
+          seabornReady
+            ? 'Connected • Python 3 (pandas, numpy, matplotlib, seaborn)'
+            : 'Connected • Python 3 (pandas, numpy, matplotlib)'
         );
       })
       .catch((err) => {
@@ -1057,17 +1059,40 @@ export function DataScienceColabCard({
                 </div>
 
                 {/* Rich Colab Cell Output */}
-                {res &&
-                  (res.stdout ||
-                    res.stderr ||
-                    res.resultText ||
-                    res.dataframe ||
-                    res.charts.length > 0) && (
+                {res && (() => {
+                  const isPlotObjectRepr =
+                    res.charts.length > 0 &&
+                    Boolean(res.resultText) &&
+                    /^(<Axes|<Figure|<seaborn\.|\[<matplotlib\.)/.test(
+                      res.resultText.trim()
+                    );
+                  const visibleResultText = isPlotObjectRepr ? '' : res.resultText;
+                  const hasAnyRichOutput = Boolean(
+                    res.stdout ||
+                      res.stderr ||
+                      visibleResultText ||
+                      res.dataframe ||
+                      res.charts.length > 0
+                  );
+
+                  return (
                     <div className="space-y-3 border-t border-slate-200 bg-slate-50/60 p-3.5">
+                      {!hasAnyRichOutput && res.exitCode === 0 && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 font-mono text-[11px] text-emerald-800">
+                          ✓ Cell executed cleanly ({res.executionTimeMs}ms)
+                        </div>
+                      )}
+
                       {res.stdout && (
                         <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-2.5 font-mono text-xs text-slate-800 ring-1 ring-slate-200">
                           {res.stdout}
                         </pre>
+                      )}
+
+                      {res.dataframe && visibleResultText && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 font-mono text-[11px] font-semibold text-emerald-900">
+                          ✓ {visibleResultText}
+                        </div>
                       )}
 
                       {res.dataframe && (
@@ -1120,9 +1145,9 @@ export function DataScienceColabCard({
                         </div>
                       )}
 
-                      {res.resultText && !res.dataframe && (
+                      {visibleResultText && !res.dataframe && (
                         <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs text-indigo-950">
-                          {res.resultText}
+                          {visibleResultText}
                         </pre>
                       )}
 
@@ -1155,7 +1180,8 @@ export function DataScienceColabCard({
                         </pre>
                       )}
                     </div>
-                  )}
+                  );
+                })()}
               </div>
             );
           })}

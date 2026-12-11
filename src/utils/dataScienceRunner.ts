@@ -36,27 +36,30 @@ try:
 except Exception:
     __ds_seaborn_ok__ = False
 
-__ds_ns__ = {"__name__": "__main__"}
+__ds_ns__ = {"__name__": "__main__", "np": np, "pd": pd, "plt": plt}
+if __ds_seaborn_ok__:
+    __ds_ns__["sns"] = sns
 __ds_charts__ = []
 
-def __ds_flush_open_figs__():
+def __ds_flush_open_figs__(err_buf=None):
     for fignum in list(plt.get_fignums()):
         try:
             fig = plt.figure(fignum)
-            fig.canvas.draw()
             buf = io.BytesIO()
             fig.savefig(buf, format="png", bbox_inches="tight", dpi=105)
             buf.seek(0)
             b64 = base64.b64encode(buf.read()).decode("ascii")
             __ds_charts__.append("data:image/png;base64," + b64)
-        except Exception:
-            pass
+        except Exception as fig_exc:
+            if err_buf is not None:
+                err_buf.write(f"\\n[Chart Render Error] {fig_exc}\\n")
     plt.close("all")
 
 def __ds_show__(*args, **kwargs):
     __ds_flush_open_figs__()
 
 plt.show = __ds_show__
+plt.pause = lambda *a, **kw: None
 `;
 
 export function sanitizeDatasetFileName(name?: string): string {
@@ -165,18 +168,24 @@ export async function resetColabKernel(
   files: MountedDatasetFile[],
   onStatus?: (msg: string) => void,
   unlinkBeforeReset: string[] = []
-): Promise<void> {
-  const { pyodide } = await ensureDataScienceRuntime(onStatus);
+): Promise<{ seabornReady: boolean }> {
+  const { pyodide, seabornReady } = await ensureDataScienceRuntime(onStatus);
   await pyodide.runPythonAsync(`
 plt.close("all")
 __ds_ns__.clear()
 __ds_ns__["__name__"] = "__main__"
+__ds_ns__["np"] = np
+__ds_ns__["pd"] = pd
+__ds_ns__["plt"] = plt
+if __ds_seaborn_ok__:
+    __ds_ns__["sns"] = sns
 __ds_charts__.clear()
 `);
   if (unlinkBeforeReset.length > 0) {
     clearMountedDatasetFilesInVfs(pyodide, unlinkBeforeReset);
   }
   mountDatasetFiles(pyodide, files, true);
+  return { seabornReady };
 }
 
 export async function runColabCell(
@@ -217,6 +226,12 @@ def __format_df__(df_obj):
         "truncated": bool(df_obj.shape[0] > 25 or df_obj.shape[1] > 25),
     }
 
+def __inspect_target_df__(var_name, prefix_note):
+    obj = __ds_ns__.get(var_name)
+    if type(obj).__name__ == "DataFrame":
+        return __format_df__(obj), f"{prefix_note} '{var_name}': {obj.shape[0]} rows x {obj.shape[1]} cols"
+    return None, ""
+
 try:
     __src__ = (__cell_code__ or "").strip()
     if __src__:
@@ -226,7 +241,8 @@ try:
             if len(__tree__.body) > 1:
                 __prefix_mod__ = ast.Module(body=__tree__.body[:-1], type_ignores=[])
                 exec(compile(__prefix_mod__, "colab_cell.py", "exec"), __ds_ns__)
-            __last_expr__ = ast.Expression(body=__tree__.body[-1].value)
+            __last_node__ = __tree__.body[-1]
+            __last_expr__ = ast.Expression(body=__last_node__.value)
             __val__ = eval(compile(__last_expr__, "colab_cell.py", "eval"), __ds_ns__)
             if __val__ is not None:
                 if type(__val__).__name__ == "DataFrame":
@@ -234,17 +250,43 @@ try:
                 else:
                     __txt__ = repr(__val__)
                     __result_text__ = __txt__[:4000]
+            elif isinstance(__last_node__.value, ast.Call):
+                __fn__ = __last_node__.value.func
+                if isinstance(__fn__, ast.Attribute) and isinstance(__fn__.value, ast.Name):
+                    __df_preview__, __result_text__ = __inspect_target_df__(__fn__.value.id, "Updated DataFrame")
         else:
             exec(compile(__tree__, "colab_cell.py", "exec"), __ds_ns__)
-    __ds_flush_open_figs__()
+            if len(__tree__.body) > 0:
+                __last_stmt__ = __tree__.body[-1]
+                if isinstance(__last_stmt__, ast.Assign) and len(__last_stmt__.targets) > 0:
+                    __tgt__ = __last_stmt__.targets[0]
+                    if isinstance(__tgt__, ast.Name):
+                        __df_preview__, __result_text__ = __inspect_target_df__(__tgt__.id, "Saved DataFrame")
+                    elif isinstance(__tgt__, ast.Subscript) and isinstance(__tgt__.value, ast.Name):
+                        __df_preview__, __result_text__ = __inspect_target_df__(__tgt__.value.id, "Updated DataFrame")
+    __ds_flush_open_figs__(__err_buf__)
 except Exception as __exc__:
     __exit_code__ = 1
     traceback.print_exc(file=__err_buf__)
     __err_str__ = str(__exc__)
-    if isinstance(__exc__, KeyError) and __err_str__ == "'y'" and ("lineplot" in __src__ or "scatterplot" in __src__ or "barplot" in __src__):
-        __err_buf__.write("\\n[Tip] sns.lineplot / scatterplot / barplot with data=df requires BOTH x and y columns, e.g. sns.lineplot(data=df, x=df.index, y='Score') or sns.lineplot(data=df['Score']).\\n")
+    __df_ref__ = __ds_ns__.get("df")
+    __cols_hint__ = ""
+    if type(__df_ref__).__name__ == "DataFrame":
+        __cols_hint__ = f" Available columns in df: {list(__df_ref__.columns)}."
+    if "df" in __ds_ns__ and __df_ref__ is None:
+        __err_buf__.write("\\n[Tip] 'df' is None! Remember df.dropna(inplace=True) modifies df in-place and returns None—never write df = df.dropna(inplace=True). Use df = df.dropna() OR df.dropna(inplace=True).\\n")
+    elif isinstance(__exc__, KeyError) and __err_str__ == "'y'" and ("lineplot" in __src__ or "scatterplot" in __src__ or "barplot" in __src__):
+        __err_buf__.write(f"\\n[Tip] sns.lineplot / scatterplot / barplot with data=df requires BOTH x and y columns, e.g. sns.lineplot(data=df, x=df.index, y='Score') or sns.lineplot(data=df['Score']).{__cols_hint__}\\n")
+    elif isinstance(__exc__, (ValueError, KeyError)) and ("sns." in __src__ or "seaborn" in __err_str__ or "Could not interpret value" in __err_str__):
+        __err_buf__.write(f"\\n[Tip] Check column spelling and case (Python is case-sensitive).{__cols_hint__}\\n")
+    elif isinstance(__exc__, TypeError) and "sns." in __src__:
+        __err_buf__.write("\\n[Tip] Pass named arguments to Seaborn, e.g. sns.boxplot(data=df, x='Score') or sns.boxplot(data=df, x='City', y='Score').\\n")
+    elif isinstance(__exc__, AttributeError) and any(k in __err_str__ for k in ["Dropna", "Fillna", "Drop_duplicates", "Head", "Describe"]):
+        __err_buf__.write("\\n[Tip] Pandas method names are lowercase: df.dropna(), df.fillna(), df.drop_duplicates(), df.head(), df.describe().\\n")
+    elif isinstance(__exc__, NameError) and "'df'" in __err_str__:
+        __err_buf__.write("\\n[Tip] 'df' is not loaded yet—run Cell 1 first (or click Run All).\\n")
     elif isinstance(__exc__, FileNotFoundError):
-        __err_buf__.write("\\n[Tip] Dataset file not found in Colab runtime yet. Use 'Copy Dataset' -> 'Paste & Load Dataset' in the left sidebar to mount it first.\\n")
+        __err_buf__.write("\\n[Tip] Dataset file not found in Colab runtime yet. Use 'Copy Data' -> 'Paste & Load Dataset' in the left sidebar to mount it first.\\n")
     plt.close("all")
 finally:
     sys.stdout, sys.stderr = __old_out__, __old_err__
