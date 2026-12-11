@@ -14,7 +14,11 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from './config';
-import { SAMPLE_EXAMS, SAMPLE_SUBJECTS } from '../data/sampleExams';
+import {
+  SAMPLE_EXAMS,
+  SAMPLE_FACULTY_ACCOUNTS,
+  SAMPLE_SUBJECTS,
+} from '../data/sampleExams';
 import {
   EnrichedAttempt,
   ExamAttempt,
@@ -424,6 +428,9 @@ export async function seedSampleExamsToFirestore(): Promise<void> {
   }
   for (const subject of SAMPLE_SUBJECTS) {
     await saveSubjectPaper(subject);
+  }
+  for (const fac of SAMPLE_FACULTY_ACCOUNTS) {
+    await saveFacultyAccount(fac);
   }
 }
 
