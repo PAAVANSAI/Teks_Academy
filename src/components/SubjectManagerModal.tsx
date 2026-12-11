@@ -362,20 +362,35 @@ export function SubjectManagerModal({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const content = await file.text();
+      let content = '';
+      let finalName = file.name;
+      if (/\.(xlsx|xls)$/i.test(file.name)) {
+        const XLSX = await import('xlsx');
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const firstSheet = wb.SheetNames[0];
+        if (!firstSheet) {
+          setError(`Excel workbook "${file.name}" has no sheets.`);
+          return;
+        }
+        content = XLSX.utils.sheet_to_csv(wb.Sheets[firstSheet]);
+        finalName = file.name.replace(/\.(xlsx|xls)$/i, '.csv');
+      } else {
+        content = await file.text();
+      }
       if (content.length > 450_000) {
         setError(
-          `Dataset "${file.name}" is too large (${Math.round(
+          `Dataset "${finalName}" is too large (${Math.round(
             content.length / 1024
           )} KB). Keep datasets under 450 KB so the exam loads quickly for students.`
         );
         return;
       }
       handleQuestionChange(qId, {
-        datasetFileName: file.name,
+        datasetFileName: finalName,
         datasetContent: content,
       });
-      setUploadNotice(`Attached dataset "${file.name}" (${Math.round(content.length / 1024) || 1} KB).`);
+      setUploadNotice(`Attached dataset "${finalName}" (${Math.round(content.length / 1024) || 1} KB).`);
     } catch {
       setError(`Could not read dataset file "${file.name}".`);
     } finally {
@@ -1468,7 +1483,7 @@ export function SubjectManagerModal({
 
                                   <input
                                     type="file"
-                                    accept=".csv,.tsv,.json,.txt"
+                                    accept=".csv,.tsv,.json,.txt,.xlsx,.xls"
                                     id={`ds-upload-${q.id}`}
                                     onChange={(e) => void handleDatasetFileUpload(q.id, e)}
                                     className="hidden"
@@ -1478,7 +1493,7 @@ export function SubjectManagerModal({
                                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
                                   >
                                     <Upload className="h-3 w-3" />
-                                    Upload CSV / JSON
+                                    Upload CSV / Excel / JSON
                                   </label>
                                 </div>
                               </div>
@@ -1516,9 +1531,24 @@ export function SubjectManagerModal({
                               </div>
 
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-600">
-                                  Dataset Raw CSV / JSON Content
-                                </label>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <label className="block text-[11px] font-semibold text-slate-600">
+                                    Dataset Raw CSV / JSON Content
+                                  </label>
+                                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-indigo-800">
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(q.datasetRequireManualLoad)}
+                                      onChange={(e) =>
+                                        handleQuestionChange(q.id, {
+                                          datasetRequireManualLoad: e.target.checked,
+                                        })
+                                      }
+                                      className="accent-indigo-600"
+                                    />
+                                    Require student to Copy &amp; Paste/Load dataset into Colab
+                                  </label>
+                                </div>
                                 <textarea
                                   rows={4}
                                   value={q.datasetContent ?? ''}

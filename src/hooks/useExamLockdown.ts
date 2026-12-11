@@ -39,17 +39,31 @@ export function useExamLockdown({ isActive, onViolation }: UseExamLockdownOption
       }
     };
 
+    const isClipboardAllowedTarget = (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(target.closest('[data-allow-clipboard="true"]'));
+
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
     };
 
     const handleClipboard = (e: ClipboardEvent) => {
+      if (isClipboardAllowedTarget(e.target)) return;
       e.preventDefault();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+      // Allow copy/cut/paste/select-all inside Data Science Colab notebook & dataset loader
+      if (
+        ctrlOrMeta &&
+        ['c', 'v', 'x', 'a'].includes(key) &&
+        isClipboardAllowedTarget(e.target)
+      ) {
+        return;
+      }
 
       // Block copy, cut, paste, view-source, save, print, select-all
       if (ctrlOrMeta && ['c', 'v', 'x', 'u', 's', 'p', 'a'].includes(key)) {

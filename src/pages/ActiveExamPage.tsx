@@ -27,6 +27,7 @@ import {
   buildDefaultColabCells,
   ColabNotebookCell,
   combineColabCells,
+  MountedDatasetFile,
   resetColabKernel,
   runColabCell,
   runDataScienceTestCases,
@@ -98,6 +99,7 @@ export function ActiveExamPage() {
   const [activeCodingLang, setActiveCodingLang] = useState<CodingLanguage>('python');
   const [codeValue, setCodeValue] = useState<string>('');
   const [dsCells, setDsCells] = useState<ColabNotebookCell[]>([]);
+  const [dsMountedFiles, setDsMountedFiles] = useState<MountedDatasetFile[]>([]);
   const [codingResults, setCodingResults] = useState<TestCaseResult[] | null>(null);
   const [gradingCode, setGradingCode] = useState(false);
 
@@ -125,6 +127,7 @@ export function ActiveExamPage() {
   });
   const codeValueRef = useRef<string>('');
   const dsCellsRef = useRef<ColabNotebookCell[]>([]);
+  const dsMountedFilesRef = useRef<MountedDatasetFile[]>([]);
   const codingResultsRef = useRef<TestCaseResult[] | null>(null);
   const questionDeadlineRef = useRef<number>(Date.now() + 60_000);
   const sectionDeadlineRef = useRef<number | null>(null);
@@ -142,6 +145,7 @@ export function ActiveExamPage() {
   activeCodingLangRef.current = activeCodingLang;
   codeValueRef.current = codeValue;
   dsCellsRef.current = dsCells;
+  dsMountedFilesRef.current = dsMountedFiles;
   codingResultsRef.current = codingResults;
 
   useEffect(() => {
@@ -197,8 +201,19 @@ export function ActiveExamPage() {
           item.question.datasetFileName,
           item.question.starterCode
         );
+        const initialFiles: MountedDatasetFile[] =
+          !item.question.datasetRequireManualLoad && item.question.datasetContent?.trim()
+            ? [
+                {
+                  fileName: sanitizeDatasetFileName(item.question.datasetFileName),
+                  content: item.question.datasetContent,
+                },
+              ]
+            : [];
         setDsCells(starterCells);
         dsCellsRef.current = starterCells;
+        setDsMountedFiles(initialFiles);
+        dsMountedFilesRef.current = initialFiles;
         setCodingResults(null);
         codingResultsRef.current = null;
       } else {
@@ -495,8 +510,7 @@ export function ActiveExamPage() {
               results = await runDataScienceTestCases(
                 combined,
                 curItem.question.testCases ?? [],
-                curItem.question.datasetFileName,
-                curItem.question.datasetContent
+                dsMountedFilesRef.current
               );
             } catch {
               // keep cached results
@@ -601,16 +615,12 @@ export function ActiveExamPage() {
           setGradingCode(true);
           try {
             if (!cells.some((c) => Boolean(c.result)) && combined.trim()) {
-              await resetColabKernel(
-                currentItem.question.datasetFileName,
-                currentItem.question.datasetContent
-              );
+              await resetColabKernel(dsMountedFilesRef.current);
               const executedCells: ColabNotebookCell[] = [];
               for (const cell of cells) {
                 const res = await runColabCell(
                   cell.code,
-                  currentItem.question.datasetFileName,
-                  currentItem.question.datasetContent
+                  dsMountedFilesRef.current
                 );
                 executedCells.push({ ...cell, result: res });
                 if (res.exitCode !== 0) break;
@@ -626,8 +636,7 @@ export function ActiveExamPage() {
               results = await runDataScienceTestCases(
                 combined,
                 allTests,
-                currentItem.question.datasetFileName,
-                currentItem.question.datasetContent
+                dsMountedFilesRef.current
               );
             }
           } catch {
@@ -1083,6 +1092,11 @@ export function ActiveExamPage() {
                 onCellsChange={(nextCells) => {
                   setDsCells(nextCells);
                   dsCellsRef.current = nextCells;
+                }}
+                mountedFiles={dsMountedFiles}
+                onMountedFilesChange={(nextFiles) => {
+                  setDsMountedFiles(nextFiles);
+                  dsMountedFilesRef.current = nextFiles;
                 }}
                 onResetNotebook={() => {
                   const fresh = buildDefaultColabCells(

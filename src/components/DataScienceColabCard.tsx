@@ -19,12 +19,16 @@ import {
   Copy,
   Check,
   Table2,
+  ClipboardPaste,
+  BarChart3,
+  Upload,
 } from 'lucide-react';
 import { ExamQuestion, TestCaseResult } from '../types/exam';
 import { inspectDatasetContent } from '../utils/datasetPreview';
 import {
   ColabNotebookCell,
   combineColabCells,
+  MountedDatasetFile,
   resetColabKernel,
   runColabCell,
   runDataScienceTestCases,
@@ -36,16 +40,47 @@ interface DataScienceColabCardProps {
   questionNumber: number;
   cells: ColabNotebookCell[];
   onCellsChange: (cells: ColabNotebookCell[]) => void;
+  mountedFiles: MountedDatasetFile[];
+  onMountedFilesChange: (files: MountedDatasetFile[]) => void;
   onResetNotebook: () => void;
   testResults: TestCaseResult[] | null;
   onTestResultsChange: (results: TestCaseResult[] | null) => void;
 }
+
+const PLOT_REFERENCE_SNIPPETS = [
+  {
+    label: 'Box Plot (sns.boxplot)',
+    code: 'plt.figure(figsize=(6, 4))\nsns.boxplot(data=df, x="Score")\nplt.title("Score Distribution")\nplt.show()',
+  },
+  {
+    label: 'Line Plot (sns.lineplot)',
+    code: 'plt.figure(figsize=(6, 4))\nsns.lineplot(data=df, x=df.index, y="Score")\nplt.title("Score Trend")\nplt.show()',
+  },
+  {
+    label: 'Histogram (sns.histplot)',
+    code: 'plt.figure(figsize=(6, 4))\nsns.histplot(data=df, x="Score", kde=True)\nplt.title("Score Histogram")\nplt.show()',
+  },
+  {
+    label: 'Bar Plot (sns.barplot)',
+    code: 'plt.figure(figsize=(6, 4))\nsns.barplot(data=df, x="Category", y="Value")\nplt.title("Category Comparison")\nplt.show()',
+  },
+  {
+    label: 'Scatter Plot (sns.scatterplot)',
+    code: 'plt.figure(figsize=(6, 4))\nsns.scatterplot(data=df, x="X_col", y="Y_col")\nplt.title("Scatter Plot")\nplt.show()',
+  },
+  {
+    label: 'Heatmap (sns.heatmap)',
+    code: 'plt.figure(figsize=(6, 4))\nsns.heatmap(df.select_dtypes("number").corr(), annot=True, cmap="Blues")\nplt.title("Correlation Heatmap")\nplt.show()',
+  },
+];
 
 export function DataScienceColabCard({
   question,
   questionNumber,
   cells,
   onCellsChange,
+  mountedFiles,
+  onMountedFilesChange,
   onResetNotebook,
   testResults,
   onTestResultsChange,
@@ -62,15 +97,47 @@ export function DataScienceColabCard({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [executionCounts, setExecutionCounts] = useState<Record<string, number>>({});
   const [nextExecNum, setNextExecNum] = useState(1);
-  const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
+  const [copiedRawDataset, setCopiedRawDataset] = useState(false);
+  const [inAppClipboard, setInAppClipboard] = useState('');
+  const [showRawDataset, setShowRawDataset] = useState(false);
   const [showFullPreview, setShowFullPreview] = useState(true);
+  const [showPasteLoader, setShowPasteLoader] = useState(
+    Boolean(question.datasetRequireManualLoad)
+  );
+  const [loaderFileName, setLoaderFileName] = useState(
+    sanitizeDatasetFileName(question.datasetFileName)
+  );
+  const [loaderText, setLoaderText] = useState('');
+  const [loaderNotice, setLoaderNotice] = useState<string | null>(null);
+  const [showPlotGuide, setShowPlotGuide] = useState(false);
 
   const extensions = useMemo(() => [python(), EditorView.lineWrapping], []);
   const datasetFileName = sanitizeDatasetFileName(question.datasetFileName);
   const datasetContent = question.datasetContent ?? '';
+  const isManualLoadRequired = Boolean(question.datasetRequireManualLoad);
+
+  const activeMountedFile =
+    mountedFiles.find((f) => sanitizeDatasetFileName(f.fileName) === datasetFileName) ??
+    mountedFiles[0] ??
+    null;
+
+  const previewTargetName = activeMountedFile
+    ? sanitizeDatasetFileName(activeMountedFile.fileName)
+    : datasetFileName;
+  const previewTargetContent = activeMountedFile
+    ? activeMountedFile.content
+    : isManualLoadRequired
+      ? ''
+      : datasetContent;
 
   const datasetInspection = useMemo(
-    () => inspectDatasetContent(datasetContent, datasetFileName, 8),
+    () => inspectDatasetContent(previewTargetContent, previewTargetName, 8),
+    [previewTargetContent, previewTargetName]
+  );
+
+  const facultyInspection = useMemo(
+    () => inspectDatasetContent(datasetContent, datasetFileName, 5),
     [datasetContent, datasetFileName]
   );
 
@@ -87,7 +154,7 @@ export function DataScienceColabCard({
 
   useEffect(() => {
     let cancelled = false;
-    void resetColabKernel(datasetFileName, datasetContent, (msg) => {
+    void resetColabKernel(mountedFiles, (msg) => {
       if (!cancelled) setRuntimeStatus(msg);
     })
       .then(() => {
@@ -110,6 +177,8 @@ export function DataScienceColabCard({
     return () => {
       cancelled = true;
     };
+    // Reset once per question mount (key={question.id})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleUpdateCellCode = (cellId: string, nextCode: string) => {
@@ -168,8 +237,7 @@ export function DataScienceColabCard({
     try {
       const res = await runColabCell(
         cell.code,
-        datasetFileName,
-        datasetContent,
+        mountedFiles,
         (msg) => setRuntimeStatus(msg)
       );
       setRuntimeReady(true);
@@ -215,7 +283,7 @@ export function DataScienceColabCard({
     let execCounter = nextExecNum;
 
     try {
-      await resetColabKernel(datasetFileName, datasetContent, (msg) =>
+      await resetColabKernel(mountedFiles, (msg) =>
         setRuntimeStatus(msg)
       );
       setRuntimeReady(true);
@@ -228,8 +296,7 @@ export function DataScienceColabCard({
         setActiveCellId(target.id);
         const res = await runColabCell(
           target.code,
-          datasetFileName,
-          datasetContent
+          mountedFiles
         );
         newCounts[target.id] = execCounter++;
         workingCells = workingCells.map((c) =>
@@ -253,7 +320,7 @@ export function DataScienceColabCard({
   const handleRestartRuntime = async () => {
     setRestarting(true);
     try {
-      await resetColabKernel(datasetFileName, datasetContent, (msg) =>
+      await resetColabKernel(mountedFiles, (msg) =>
         setRuntimeStatus(msg)
       );
       setExecutionCounts({});
@@ -274,8 +341,7 @@ export function DataScienceColabCard({
       const results = await runDataScienceTestCases(
         combined,
         targetCases,
-        datasetFileName,
-        datasetContent
+        mountedFiles
       );
       onTestResultsChange(results);
     } finally {
@@ -283,11 +349,78 @@ export function DataScienceColabCard({
     }
   };
 
-  const handleCopySnippet = async () => {
-    const snippet = `df = pd.read_csv("${datasetFileName}")`;
+  const handleCopySnippet = async (fileName: string) => {
+    const snippet = `df = pd.read_csv("${fileName}")`;
     await navigator.clipboard.writeText(snippet).catch(() => {});
-    setCopiedSnippet(true);
-    window.setTimeout(() => setCopiedSnippet(false), 1800);
+    setCopiedSnippet(fileName);
+    window.setTimeout(() => setCopiedSnippet(null), 1800);
+  };
+
+  const handleCopyFacultyDataset = async () => {
+    if (!datasetContent) return;
+    setInAppClipboard(datasetContent);
+    await navigator.clipboard.writeText(datasetContent).catch(() => {});
+    setCopiedRawDataset(true);
+    setShowPasteLoader(true);
+    window.setTimeout(() => setCopiedRawDataset(false), 2000);
+  };
+
+  const handlePasteFromClipboardIntoLoader = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip.trim()) {
+        setLoaderText(clip);
+        return;
+      }
+    } catch {
+      // Fallback to in-app copied buffer
+    }
+    if (inAppClipboard) {
+      setLoaderText(inAppClipboard);
+    }
+  };
+
+  const handleMountPastedDataset = async () => {
+    const raw = loaderText.trim();
+    if (!raw) {
+      setLoaderNotice('Paste CSV or JSON dataset text first.');
+      return;
+    }
+    const cleanName = sanitizeDatasetFileName(loaderFileName || datasetFileName);
+    const nextFiles = [
+      ...mountedFiles.filter(
+        (f) => sanitizeDatasetFileName(f.fileName) !== cleanName
+      ),
+      { fileName: cleanName, content: raw },
+    ];
+    onMountedFilesChange(nextFiles);
+    setLoaderFileName(cleanName);
+    setLoaderNotice(`Loaded "${cleanName}" into Colab runtime.`);
+    setShowFullPreview(true);
+    await resetColabKernel(nextFiles).catch(() => {});
+    window.setTimeout(() => setLoaderNotice(null), 2600);
+  };
+
+  const handleRemoveMountedFile = async (fileName: string) => {
+    const safeTarget = sanitizeDatasetFileName(fileName);
+    const nextFiles = mountedFiles.filter(
+      (f) => sanitizeDatasetFileName(f.fileName) !== safeTarget
+    );
+    onMountedFilesChange(nextFiles);
+    await resetColabKernel(nextFiles, undefined, [safeTarget]).catch(() => {});
+  };
+
+  const handleInsertPlotSnippet = (snippetCode: string) => {
+    const targetId = activeCellId || cells[cells.length - 1]?.id;
+    if (!targetId) return;
+    onCellsChange(
+      cells.map((c) => {
+        if (c.id !== targetId) return c;
+        const prefix = c.code.trim() ? `${c.code.trimEnd()}\n\n` : '';
+        return { ...c, code: `${prefix}${snippetCode}` };
+      })
+    );
+    setShowPlotGuide(false);
   };
 
   return (
@@ -322,110 +455,261 @@ export function DataScienceColabCard({
           {question.question}
         </h2>
 
-        {/* Mounted Dataset Explorer (Colab Files Sidebar) */}
-        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/90 p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-              <div>
-                <p className="font-mono text-xs font-bold text-slate-900">
-                  {datasetContent ? datasetFileName : 'No dataset file attached'}
-                </p>
-                {datasetContent && (
-                  <p className="text-[11px] text-slate-500">
-                    {datasetInspection.totalRows} rows × {datasetInspection.totalCols} cols •{' '}
-                    <span
-                      className={
-                        datasetInspection.missingCells > 0
-                          ? 'font-semibold text-amber-700'
-                          : ''
-                      }
-                    >
-                      {datasetInspection.missingCells} missing
-                    </span>{' '}
-                    • {datasetInspection.duplicateRows} duplicate
-                    {datasetInspection.duplicateRows === 1 ? '' : 's'}
+        {/* Faculty Dataset Source & Copy Box */}
+        {datasetContent && (
+          <div className="space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="h-4 w-4 text-indigo-700" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    Faculty Dataset:{' '}
+                    <span className="font-mono">{datasetFileName}</span>
                   </p>
-                )}
+                  <p className="text-[11px] text-slate-600">
+                    {facultyInspection.totalRows} rows × {facultyInspection.totalCols}{' '}
+                    cols • {facultyInspection.missingCells} missing •{' '}
+                    {facultyInspection.duplicateRows} duplicate
+                    {facultyInspection.duplicateRows === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyFacultyDataset()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                >
+                  {copiedRawDataset ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      Copy Data
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRawDataset((v) => !v)}
+                  className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100/50"
+                >
+                  {showRawDataset ? 'Hide Raw' : 'View Raw'}
+                </button>
               </div>
             </div>
 
-            {datasetContent && (
-              <button
-                type="button"
-                onClick={() => setShowFullPreview((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <Table2 className="h-3 w-3" />
-                {showFullPreview ? 'Hide' : 'Preview'}
-              </button>
+            {isManualLoadRequired && !activeMountedFile && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-semibold text-amber-900">
+                Action Required: Click <strong>Copy Data</strong> above, paste it into{' '}
+                <strong>Load / Paste Dataset</strong> below, and click{' '}
+                <strong>Load into Colab</strong> to mount this file.
+              </div>
+            )}
+
+            {showRawDataset && (
+              <textarea
+                readOnly
+                rows={5}
+                data-allow-clipboard="true"
+                value={datasetContent}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full rounded-lg border border-indigo-200 bg-white p-2 font-mono text-[10px] text-slate-800 focus:outline-none"
+              />
             )}
           </div>
+        )}
 
-          {datasetContent && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-700">
-              <span className="truncate">pd.read_csv(&quot;{datasetFileName}&quot;)</span>
-              <button
-                type="button"
-                onClick={() => void handleCopySnippet()}
-                className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-slate-900"
-              >
-                {copiedSnippet ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-600" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    Copy
-                  </>
+        {/* Paste & Load Dataset Into Colab Files */}
+        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/90 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-900">
+              Colab Files ({mountedFiles.length} mounted)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowPasteLoader((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100"
+            >
+              <Upload className="h-3 w-3" />
+              {showPasteLoader ? 'Hide Loader' : 'Paste / Load Dataset'}
+            </button>
+          </div>
+
+          {showPasteLoader && (
+            <div
+              data-allow-clipboard="true"
+              className="space-y-2 rounded-xl border border-slate-200 bg-white p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold text-slate-700">
+                  Target Filename:
+                </label>
+                {(inAppClipboard || typeof navigator !== 'undefined') && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteFromClipboardIntoLoader()}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <ClipboardPaste className="h-3 w-3" />
+                    Paste Copied Data
+                  </button>
                 )}
-              </button>
+              </div>
+              <input
+                type="text"
+                data-allow-clipboard="true"
+                value={loaderFileName}
+                onChange={(e) => setLoaderFileName(e.target.value)}
+                placeholder="e.g. student_scores_dirty.csv"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+              <textarea
+                rows={4}
+                data-allow-clipboard="true"
+                value={loaderText}
+                onChange={(e) => setLoaderText(e.target.value)}
+                placeholder="Paste CSV / JSON dataset here (Ctrl+V or click Paste Copied Data)..."
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2 font-mono text-[10px] text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleMountPastedDataset()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                >
+                  <Upload className="h-3 w-3" />
+                  Load into Colab
+                </button>
+                {loaderNotice && (
+                  <span className="text-[11px] font-semibold text-emerald-700">
+                    {loaderNotice}
+                  </span>
+                )}
+              </div>
             </div>
           )}
 
-          {datasetContent && showFullPreview && datasetInspection.columns.length > 0 && (
-            <div className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white">
-              <table className="min-w-full divide-y divide-slate-200 text-left font-mono text-[10px]">
-                <thead className="sticky top-0 bg-slate-100 text-slate-700">
-                  <tr>
-                    <th className="px-2 py-1.5 text-slate-400">#</th>
-                    {datasetInspection.columns.map((col, idx) => (
-                      <th key={idx} className="whitespace-nowrap px-2 py-1.5 font-bold">
-                        {col}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {datasetInspection.rows.map((row, rIdx) => (
-                    <tr key={rIdx}>
-                      <td className="px-2 py-1 text-slate-400">{rIdx}</td>
-                      {row.map((cell, cIdx) => {
-                        const empty = !cell || ['na', 'nan', 'null', 'none'].includes(cell.toLowerCase());
-                        return (
-                          <td
-                            key={cIdx}
-                            className={`whitespace-nowrap px-2 py-1 ${
-                              empty ? 'bg-amber-50 font-semibold text-amber-700' : ''
-                            }`}
-                          >
-                            {empty ? 'NaN' : cell}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {datasetInspection.totalRows > datasetInspection.rows.length && (
-                <p className="border-t border-slate-100 bg-slate-50 px-2 py-1 text-[10px] text-slate-500">
-                  Showing first {datasetInspection.rows.length} of{' '}
-                  {datasetInspection.totalRows} rows
-                </p>
+          {mountedFiles.length > 0 ? (
+            <div className="space-y-2">
+              {mountedFiles.map((mf) => {
+                const safeName = sanitizeDatasetFileName(mf.fileName);
+                const isCopied = copiedSnippet === safeName;
+                return (
+                  <div
+                    key={safeName}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-700"
+                  >
+                    <span className="truncate">pd.read_csv(&quot;{safeName}&quot;)</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySnippet(safeName)}
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 hover:text-slate-900"
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-600" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveMountedFile(safeName)}
+                        title="Unmount file"
+                        className="text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {previewTargetContent && (
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    Preview: <span className="font-mono">{previewTargetName}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowFullPreview((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Table2 className="h-3 w-3" />
+                    {showFullPreview ? 'Hide' : 'Preview'}
+                  </button>
+                </div>
               )}
+
+              {previewTargetContent &&
+                showFullPreview &&
+                datasetInspection.columns.length > 0 && (
+                  <div className="max-h-48 overflow-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="min-w-full divide-y divide-slate-200 text-left font-mono text-[10px]">
+                      <thead className="sticky top-0 bg-slate-100 text-slate-700">
+                        <tr>
+                          <th className="px-2 py-1.5 text-slate-400">#</th>
+                          {datasetInspection.columns.map((col, idx) => (
+                            <th
+                              key={idx}
+                              className="whitespace-nowrap px-2 py-1.5 font-bold"
+                            >
+                              {col}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {datasetInspection.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            <td className="px-2 py-1 text-slate-400">{rIdx}</td>
+                            {row.map((cell, cIdx) => {
+                              const empty =
+                                !cell ||
+                                ['na', 'nan', 'null', 'none'].includes(
+                                  cell.toLowerCase()
+                                );
+                              return (
+                                <td
+                                  key={cIdx}
+                                  className={`whitespace-nowrap px-2 py-1 ${
+                                    empty
+                                      ? 'bg-amber-50 font-semibold text-amber-700'
+                                      : ''
+                                  }`}
+                                >
+                                  {empty ? 'NaN' : cell}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {datasetInspection.totalRows > datasetInspection.rows.length && (
+                      <p className="border-t border-slate-100 bg-slate-50 px-2 py-1 text-[10px] text-slate-500">
+                        Showing first {datasetInspection.rows.length} of{' '}
+                        {datasetInspection.totalRows} rows
+                      </p>
+                    )}
+                  </div>
+                )}
             </div>
+          ) : (
+            <p className="text-[11px] text-slate-500">
+              No files mounted yet. Copy &amp; paste dataset above to mount a CSV file.
+            </p>
           )}
         </div>
 
@@ -528,6 +812,19 @@ export function DataScienceColabCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setShowPlotGuide((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                showPlotGuide
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Plot Syntax
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleAddCell()}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
@@ -593,6 +890,38 @@ export function DataScienceColabCard({
         {runtimeError && (
           <div className="mx-4 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-800">
             {runtimeError}
+          </div>
+        )}
+
+        {showPlotGuide && (
+          <div className="mx-4 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-bold text-slate-900">
+                Seaborn &amp; Matplotlib Plot Reference (click Insert to add into active cell)
+              </p>
+              {datasetInspection.columns.length > 0 && (
+                <span className="font-mono text-[10px] text-slate-500">
+                  Columns: {datasetInspection.columns.join(', ')}
+                </span>
+              )}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {PLOT_REFERENCE_SNIPPETS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => handleInsertPlotSnippet(item.code)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50"
+                >
+                  <span className="block text-[11px] font-bold text-indigo-800">
+                    {item.label}
+                  </span>
+                  <span className="mt-0.5 block truncate font-mono text-[10px] text-slate-600">
+                    {item.code.split('\n')[1]}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -701,6 +1030,7 @@ export function DataScienceColabCard({
                 {/* Code Editor (Shift+Enter runs cell just like Google Colab) */}
                 <div
                   className="text-sm"
+                  data-allow-clipboard="true"
                   onKeyDownCapture={(e) => {
                     if (e.key === 'Enter' && e.shiftKey) {
                       e.preventDefault();
@@ -814,7 +1144,13 @@ export function DataScienceColabCard({
                       )}
 
                       {res.stderr && (
-                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-rose-200 bg-rose-50 p-2.5 font-mono text-xs text-rose-800">
+                        <pre
+                          className={`max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border p-2.5 font-mono text-xs ${
+                            res.exitCode === 0
+                              ? 'border-amber-200 bg-amber-50 text-amber-900'
+                              : 'border-rose-200 bg-rose-50 text-rose-800'
+                          }`}
+                        >
                           {res.stderr}
                         </pre>
                       )}

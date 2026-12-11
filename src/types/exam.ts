@@ -74,6 +74,7 @@ export interface ExamQuestion {
   solutionCode?: string;
   datasetFileName?: string;
   datasetContent?: string;
+  datasetRequireManualLoad?: boolean;
   testCases?: CodingTestCase[];
   timeLimitSeconds: number; // default 60s
   category?: string;

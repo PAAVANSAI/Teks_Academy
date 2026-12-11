@@ -11,12 +11,19 @@ export interface ColabNotebookCell {
   result: ColabCellResult | null;
 }
 
+export interface MountedDatasetFile {
+  fileName: string;
+  content: string;
+}
+
 let dsRuntimePromise: Promise<{ pyodide: PyodideInstance; seabornReady: boolean }> | null =
   null;
 let lastMountedSignature = '';
 
 const INIT_ENV_PY = `
-import os, json, io, sys, ast, base64, traceback
+import os, json, io, sys, ast, base64, traceback, warnings
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=UserWarning)
 os.environ["MPLBACKEND"] = "AGG"
 import numpy as np
 import pandas as pd
@@ -36,6 +43,7 @@ def __ds_flush_open_figs__():
     for fignum in list(plt.get_fignums()):
         try:
             fig = plt.figure(fignum)
+            fig.canvas.draw()
             buf = io.BytesIO()
             fig.savefig(buf, format="png", bbox_inches="tight", dpi=105)
             buf.seek(0)
@@ -117,24 +125,46 @@ except ImportError:
   return dsRuntimePromise;
 }
 
-function mountDatasetFile(
+function mountDatasetFiles(
   pyodide: PyodideInstance,
-  datasetFileName?: string,
-  datasetContent?: string,
+  files: MountedDatasetFile[],
   force = false
 ) {
-  if (!datasetContent) return;
-  const safeName = sanitizeDatasetFileName(datasetFileName);
-  const sig = `${safeName}::${datasetContent.length}::${datasetContent.slice(0, 64)}`;
+  const valid = files.filter((f) => f.content && f.fileName.trim());
+  const sig = valid
+    .map(
+      (f) =>
+        `${sanitizeDatasetFileName(f.fileName)}::${f.content.length}::${f.content.slice(0, 48)}`
+    )
+    .join('|');
   if (!force && sig === lastMountedSignature) return;
-  pyodide.FS.writeFile(safeName, datasetContent, { encoding: 'utf8' });
+  for (const f of valid) {
+    pyodide.FS.writeFile(sanitizeDatasetFileName(f.fileName), f.content, {
+      encoding: 'utf8',
+    });
+  }
   lastMountedSignature = sig;
 }
 
+export function clearMountedDatasetFilesInVfs(
+  pyodide: PyodideInstance,
+  fileNames: string[]
+) {
+  lastMountedSignature = '';
+  for (const name of fileNames) {
+    try {
+      const safe = sanitizeDatasetFileName(name);
+      (pyodide.FS as unknown as { unlink?: (p: string) => void }).unlink?.(safe);
+    } catch {
+      // Ignore if file doesn't exist in VFS
+    }
+  }
+}
+
 export async function resetColabKernel(
-  datasetFileName?: string,
-  datasetContent?: string,
-  onStatus?: (msg: string) => void
+  files: MountedDatasetFile[],
+  onStatus?: (msg: string) => void,
+  unlinkBeforeReset: string[] = []
 ): Promise<void> {
   const { pyodide } = await ensureDataScienceRuntime(onStatus);
   await pyodide.runPythonAsync(`
@@ -143,18 +173,20 @@ __ds_ns__.clear()
 __ds_ns__["__name__"] = "__main__"
 __ds_charts__.clear()
 `);
-  mountDatasetFile(pyodide, datasetFileName, datasetContent, true);
+  if (unlinkBeforeReset.length > 0) {
+    clearMountedDatasetFilesInVfs(pyodide, unlinkBeforeReset);
+  }
+  mountDatasetFiles(pyodide, files, true);
 }
 
 export async function runColabCell(
   code: string,
-  datasetFileName?: string,
-  datasetContent?: string,
+  files: MountedDatasetFile[],
   onStatus?: (msg: string) => void
 ): Promise<ColabCellResult> {
   const start = performance.now();
   const { pyodide } = await ensureDataScienceRuntime(onStatus);
-  mountDatasetFile(pyodide, datasetFileName, datasetContent, false);
+  mountDatasetFiles(pyodide, files, false);
 
   pyodide.globals.set('__cell_code__', code);
 
@@ -205,9 +237,14 @@ try:
         else:
             exec(compile(__tree__, "colab_cell.py", "exec"), __ds_ns__)
     __ds_flush_open_figs__()
-except Exception:
+except Exception as __exc__:
     __exit_code__ = 1
     traceback.print_exc(file=__err_buf__)
+    __err_str__ = str(__exc__)
+    if isinstance(__exc__, KeyError) and __err_str__ == "'y'" and ("lineplot" in __src__ or "scatterplot" in __src__ or "barplot" in __src__):
+        __err_buf__.write("\\n[Tip] sns.lineplot / scatterplot / barplot with data=df requires BOTH x and y columns, e.g. sns.lineplot(data=df, x=df.index, y='Score') or sns.lineplot(data=df['Score']).\\n")
+    elif isinstance(__exc__, FileNotFoundError):
+        __err_buf__.write("\\n[Tip] Dataset file not found in Colab runtime yet. Use 'Copy Dataset' -> 'Paste & Load Dataset' in the left sidebar to mount it first.\\n")
     plt.close("all")
 finally:
     sys.stdout, sys.stderr = __old_out__, __old_err__
@@ -232,15 +269,14 @@ json.dumps({
 export async function runDataScienceTestCases(
   combinedCode: string,
   testCases: CodingTestCase[],
-  datasetFileName?: string,
-  datasetContent?: string
+  files: MountedDatasetFile[]
 ): Promise<TestCaseResult[]> {
   if (testCases.length === 0) return [];
   const { pyodide } = await ensureDataScienceRuntime();
 
   const results: TestCaseResult[] = [];
   for (const tc of testCases) {
-    mountDatasetFile(pyodide, datasetFileName, datasetContent, true);
+    mountDatasetFiles(pyodide, files, true);
     try {
       pyodide.globals.set('__eval_code__', combinedCode);
       pyodide.globals.set('__eval_stdin__', tc.input);
