@@ -25,7 +25,6 @@ import { inspectDatasetContent } from '../utils/datasetPreview';
 import {
   ColabNotebookCell,
   combineColabCells,
-  ensureDataScienceRuntime,
   resetColabKernel,
   runColabCell,
   runDataScienceTestCases,
@@ -88,17 +87,15 @@ export function DataScienceColabCard({
 
   useEffect(() => {
     let cancelled = false;
-    void ensureDataScienceRuntime((msg) => {
+    void resetColabKernel(datasetFileName, datasetContent, (msg) => {
       if (!cancelled) setRuntimeStatus(msg);
     })
-      .then(({ seabornReady }) => {
+      .then(() => {
         if (cancelled) return;
         setRuntimeReady(true);
         setRuntimeError(null);
         setRuntimeStatus(
-          seabornReady
-            ? 'Connected • Python 3 (pandas, numpy, matplotlib, seaborn)'
-            : 'Connected • Python 3 (pandas, numpy, matplotlib)'
+          'Connected • Python 3 (pandas, numpy, matplotlib, seaborn)'
         );
       })
       .catch((err) => {

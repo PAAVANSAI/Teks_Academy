@@ -60,6 +60,13 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     role: 'faculty',
     label: 'Faculty — AWS (MCQs)',
   },
+  {
+    email: 'akshithkumar@teksacademy.com',
+    password: 'faculty123',
+    displayName: 'Akshith Kumar',
+    role: 'faculty',
+    label: 'Faculty — Data Science (Colab Lab)',
+  },
 ];
 
 type AuthListener = (user: AdminUser | null) => void;

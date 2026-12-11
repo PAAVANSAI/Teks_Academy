@@ -126,7 +126,50 @@ export const SAMPLE_EXAMS: ExamDefinition[] = [
     createdAt: 1735689600000,
     createdByEmail: 'teksacademyd@gmail.com',
   },
+  {
+    id: 'ds-practical-assessment',
+    title: 'Data Science Practical Assessment (Colab)',
+    description:
+      'Easy-to-medium Data Science exam with live datasets for pandas, numpy, matplotlib, and seaborn. Trainer: Akshith Kumar.',
+    defaultQuestionTimeSeconds: 60,
+    maxQuestionsToServe: null,
+    shuffleQuestions: false,
+    maxAttemptsPerStudent: null,
+    startsAt: null,
+    endsAt: null,
+    isActive: true,
+    createdAt: 1735689500000,
+    createdByEmail: 'teksacademyd@gmail.com',
+  },
 ];
+
+export const SAMPLE_STUDENT_SCORES_CSV = `StudentID,Name,City,Score,AttendancePct
+101,Aarav,hyderabad,85,92
+102,Bhavya,  BENGALURU ,78,88
+103,Charan,chennai,,95
+104,Diya,Hyderabad,90,96
+104,Diya,Hyderabad,90,96
+105,Eshan,bengaluru,68,
+106,Farah,  Chennai ,82,84
+107,Gaurav,HYDERABAD,,79
+108,Harini,Bengaluru,74,90
+109,Ishaan,Chennai,88,94
+109,Ishaan,Chennai,88,94
+110,Jiya,hyderabad,75,86`;
+
+export const SAMPLE_DIRTY_DATASET_CSV = `OrderID,CustomerName,Region,Category,Units,UnitPrice,DiscountPct
+1001,Ananya Sharma,south,Electronics,2,15000,10
+1002,Rahul Verma,North,Furniture,1,12000,5
+1003,Priya Nair,  SOUTH ,Electronics,3,15000,
+1004,Karthik Rao,West,Office Supplies,5,800,0
+1004,Karthik Rao,West,Office Supplies,5,800,0
+1005,Sneha Reddy,east,Furniture,,12000,15
+1006,Vikram Joshi,North,Electronics,1,,5
+1007,Meera Iyer,South,Office Supplies,10,800,10
+1008,Arjun Patel,WEST,Furniture,2,12000,
+1009,Divya Menon,East,Electronics,2,15000,10
+1009,Divya Menon,East,Electronics,2,15000,10
+1010,Rohan Das,north,Office Supplies,4,800,5`;
 
 export const SAMPLE_FACULTY_ACCOUNTS: FacultyAccount[] = [
   {
@@ -151,6 +194,14 @@ export const SAMPLE_FACULTY_ACCOUNTS: FacultyAccount[] = [
     email: 'paavansai@teksacademy.com',
     subjectHint: 'AWS',
     createdAt: 1735689600200,
+    createdBy: 'teksacademyd@gmail.com',
+  },
+  {
+    id: 'akshithkumar_teksacademy_com',
+    name: 'Akshith Kumar',
+    email: 'akshithkumar@teksacademy.com',
+    subjectHint: 'Data Science',
+    createdAt: 1735689600300,
     createdBy: 'teksacademyd@gmail.com',
   },
 ];
@@ -555,6 +606,171 @@ export const SAMPLE_SUBJECTS: SubjectPaper[] = [
       },
     ],
   },
+  {
+    id: 'subj-ds-akshith',
+    examId: 'ds-practical-assessment',
+    subjectName: 'Data Science',
+    description:
+      'Easy-to-medium Data Cleaning, Exploratory Analysis, and Visualization exam powered by pandas, numpy, matplotlib, and seaborn.',
+    facultyName: 'Akshith Kumar',
+    facultyEmail: 'akshithkumar@teksacademy.com',
+    defaultQuestionTimeSeconds: 60,
+    maxQuestionsToServe: null,
+    shuffleQuestions: false,
+    maxAttemptsPerStudent: null,
+    paperStatus: 'live',
+    isActive: true,
+    createdAt: 1735689600300,
+    sections: [
+      {
+        id: 'sec-ds-mcq',
+        title: 'Section 1: Data Science Fundamentals (Easy MCQs)',
+        description: '4 foundational questions on pandas, numpy, matplotlib, and seaborn.',
+        sectionTimeLimitSeconds: null,
+        defaultQuestionTimeSeconds: 60,
+        questionCountLimit: null,
+      },
+      {
+        id: 'sec-ds-easy-clean',
+        title: 'Section 2: Easy — Data Cleaning Lab (Colab)',
+        description: 'Clean duplicate records, text casing, and missing values in student_scores_dirty.csv.',
+        sectionTimeLimitSeconds: null,
+        defaultQuestionTimeSeconds: 420,
+        questionCountLimit: null,
+      },
+      {
+        id: 'sec-ds-medium-eda',
+        title: 'Section 3: Medium — Analysis & Visualization Lab (Colab)',
+        description: 'Aggregate sales_dirty.csv and generate a Seaborn / Matplotlib chart.',
+        sectionTimeLimitSeconds: null,
+        defaultQuestionTimeSeconds: 600,
+        questionCountLimit: null,
+      },
+    ],
+    questions: [
+      {
+        id: 'ds-mcq-1',
+        sectionId: 'sec-ds-mcq',
+        type: 'mcq',
+        category: 'pandas Basics',
+        timeLimitSeconds: 60,
+        question:
+          'Which pandas method removes exact duplicate rows from a DataFrame df?',
+        options: [
+          'df.remove_null()',
+          'df.drop_duplicates()',
+          'df.unique_rows()',
+          'df.dropna()',
+        ],
+        correctIndex: 1,
+      },
+      {
+        id: 'ds-mcq-2',
+        sectionId: 'sec-ds-mcq',
+        type: 'mcq',
+        category: 'Data Cleaning',
+        timeLimitSeconds: 60,
+        question:
+          'When a numeric column has extreme outliers, which imputation value is generally safer to fill missing (NaN) values without skewing the data?',
+        options: [
+          'Maximum value',
+          'Sum of the column',
+          'Median',
+          'Standard deviation',
+        ],
+        correctIndex: 2,
+      },
+      {
+        id: 'ds-mcq-3',
+        sectionId: 'sec-ds-mcq',
+        type: 'mcq',
+        category: 'numpy',
+        timeLimitSeconds: 60,
+        question:
+          'Given arr = np.array([10, 20, 30, 40]), what does np.mean(arr) return?',
+        options: ['20.0', '25.0', '30.0', '100'],
+        correctIndex: 1,
+      },
+      {
+        id: 'ds-mcq-4',
+        sectionId: 'sec-ds-mcq',
+        type: 'mcq',
+        category: 'matplotlib & seaborn',
+        timeLimitSeconds: 60,
+        question:
+          'Which Seaborn function is best suited for visualizing a correlation matrix across numeric DataFrame columns?',
+        options: [
+          'sns.countplot()',
+          'sns.heatmap()',
+          'sns.rugplot()',
+          'sns.lineplot()',
+        ],
+        correctIndex: 1,
+      },
+      {
+        id: 'ds-easy-colab-1',
+        sectionId: 'sec-ds-easy-clean',
+        type: 'datascience',
+        category: 'Easy • Data Cleaning',
+        timeLimitSeconds: 420,
+        datasetFileName: 'student_scores_dirty.csv',
+        datasetContent: SAMPLE_STUDENT_SCORES_CSV,
+        question:
+          'Load "student_scores_dirty.csv" and clean the dataset:\n1. Drop duplicate rows.\n2. Standardize the "City" column (strip extra whitespace and convert to Title Case).\n3. Fill missing values in "Score" with the median of non-null scores using pandas/numpy.\n4. Print:\nCleaned Rows: <row_count>\nAverage Score: <mean_score_2_decimals>',
+        starterCode: `# Easy Data Cleaning Task on student_scores_dirty.csv\ndf_clean = df.drop_duplicates().copy()\ndf_clean["City"] = df_clean["City"].astype(str).str.strip().str.title()\n\n# Fill missing Score values with median and print Cleaned Rows + Average Score\n`,
+        solutionCode: `import numpy as np\nimport pandas as pd\n\ndf = pd.read_csv("student_scores_dirty.csv")\ndf_clean = df.drop_duplicates().copy()\ndf_clean["City"] = df_clean["City"].astype(str).str.strip().str.title()\nmedian_score = np.nanmedian(df_clean["Score"])\ndf_clean["Score"] = df_clean["Score"].fillna(median_score)\nprint(f"Cleaned Rows: {len(df_clean)}")\nprint(f"Average Score: {df_clean['Score'].mean():.2f}")`,
+        options: [],
+        correctIndex: 0,
+        testCases: [
+          {
+            id: 'tc-ds-easy-1',
+            input: '',
+            expectedOutput: 'Cleaned Rows: 10\nAverage Score: 80.00',
+            isHidden: false,
+          },
+        ],
+      },
+      {
+        id: 'ds-med-colab-2',
+        sectionId: 'sec-ds-medium-eda',
+        type: 'datascience',
+        category: 'Medium • Data Cleaning & Aggregation',
+        timeLimitSeconds: 600,
+        datasetFileName: 'sales_dirty.csv',
+        datasetContent: SAMPLE_DIRTY_DATASET_CSV,
+        question:
+          'Clean "sales_dirty.csv" and compute revenue metrics:\n1. Remove duplicate rows and strip/Title-Case "Region".\n2. Fill missing "DiscountPct" with 0, and fill missing "Units" and "UnitPrice" with their column medians.\n3. Create a column NetAmount = Units * UnitPrice * (1 - DiscountPct / 100).\n4. Print:\nRows: <count>\nTotal: <sum_net_amount_2_decimals>',
+        starterCode: `# Medium Cleaning & Aggregation on sales_dirty.csv\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\n\n# Impute missing Units, UnitPrice, DiscountPct and compute NetAmount\n`,
+        solutionCode: `import numpy as np\nimport pandas as pd\n\ndf = pd.read_csv("sales_dirty.csv")\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\ndf_clean["DiscountPct"] = df_clean["DiscountPct"].fillna(0)\ndf_clean["Units"] = df_clean["Units"].fillna(df_clean["Units"].median())\ndf_clean["UnitPrice"] = df_clean["UnitPrice"].fillna(df_clean["UnitPrice"].median())\ndf_clean["NetAmount"] = df_clean["Units"] * df_clean["UnitPrice"] * (1 - df_clean["DiscountPct"] / 100.0)\nprint(f"Rows: {len(df_clean)}")\nprint(f"Total: {df_clean['NetAmount'].sum():.2f}")`,
+        options: [],
+        correctIndex: 0,
+        testCases: [
+          {
+            id: 'tc-ds-med-1',
+            input: '',
+            expectedOutput: 'Rows: 10\nTotal: 180440.00',
+            isHidden: false,
+          },
+        ],
+      },
+      {
+        id: 'ds-med-colab-3',
+        sectionId: 'sec-ds-medium-eda',
+        type: 'datascience',
+        category: 'Medium • Seaborn & Matplotlib Visualization',
+        timeLimitSeconds: 600,
+        datasetFileName: 'sales_dirty.csv',
+        datasetContent: SAMPLE_DIRTY_DATASET_CSV,
+        question:
+          'Using "sales_dirty.csv", clean duplicates and missing values, compute NetAmount by Region using groupby(), display the summary DataFrame, and create a Seaborn barplot (with Matplotlib title and axis labels) showing NetAmount per Region.',
+        starterCode: `# Clean sales_dirty.csv and plot NetAmount by Region using seaborn & matplotlib\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\ndf_clean["DiscountPct"] = df_clean["DiscountPct"].fillna(0)\ndf_clean["Units"] = df_clean["Units"].fillna(df_clean["Units"].median())\ndf_clean["UnitPrice"] = df_clean["UnitPrice"].fillna(df_clean["UnitPrice"].median())\ndf_clean["NetAmount"] = df_clean["Units"] * df_clean["UnitPrice"] * (1 - df_clean["DiscountPct"] / 100.0)\n\n# Group by Region and create sns.barplot(...) below\n`,
+        solutionCode: `import pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndf = pd.read_csv("sales_dirty.csv").drop_duplicates().copy()\ndf["Region"] = df["Region"].astype(str).str.strip().str.title()\ndf["DiscountPct"] = df["DiscountPct"].fillna(0)\ndf["Units"] = df["Units"].fillna(df["Units"].median())\ndf["UnitPrice"] = df["UnitPrice"].fillna(df["UnitPrice"].median())\ndf["NetAmount"] = df["Units"] * df["UnitPrice"] * (1 - df["DiscountPct"] / 100.0)\nsummary = df.groupby("Region", as_index=False)["NetAmount"].sum()\nplt.figure(figsize=(7, 4))\nsns.barplot(data=summary, x="Region", y="NetAmount")\nplt.title("Net Sales by Region")\nplt.xlabel("Region")\nplt.ylabel("Net Amount")\nplt.tight_layout()\nplt.show()\nsummary`,
+        options: [],
+        correctIndex: 0,
+        testCases: [],
+      },
+    ],
+  },
 ];
 
 export function createSampleCodingSubjectPaper(
@@ -584,20 +800,6 @@ export function createSampleCodingSubjectPaper(
     })),
   };
 }
-
-export const SAMPLE_DIRTY_DATASET_CSV = `OrderID,CustomerName,Region,Category,Units,UnitPrice,DiscountPct
-1001,Ananya Sharma,south,Electronics,2,15000,10
-1002,Rahul Verma,North,Furniture,1,12000,5
-1003,Priya Nair,  SOUTH ,Electronics,3,15000,
-1004,Karthik Rao,West,Office Supplies,5,800,0
-1004,Karthik Rao,West,Office Supplies,5,800,0
-1005,Sneha Reddy,east,Furniture,,12000,15
-1006,Vikram Joshi,North,Electronics,1,,5
-1007,Meera Iyer,South,Office Supplies,10,800,10
-1008,Arjun Patel,WEST,Furniture,2,12000,
-1009,Divya Menon,East,Electronics,2,15000,10
-1009,Divya Menon,East,Electronics,2,15000,10
-1010,Rohan Das,north,Office Supplies,4,800,5`;
 
 export const SAMPLE_DATASCIENCE_SECTIONS: ExamSection[] = [
   {
@@ -630,7 +832,7 @@ export const SAMPLE_DATASCIENCE_QUESTIONS: ExamQuestion[] = [
       {
         id: 'tc-ds-clean-1',
         input: '',
-        expectedOutput: 'Rows: 10\nTotal: 215200.00',
+        expectedOutput: 'Rows: 10\nTotal: 180440.00',
         isHidden: false,
       },
     ],
@@ -645,7 +847,7 @@ export const SAMPLE_DATASCIENCE_QUESTIONS: ExamQuestion[] = [
     datasetContent: SAMPLE_DIRTY_DATASET_CSV,
     question:
       'Using "sales_dirty.csv", clean duplicate rows & missing values, group NetAmount by Region, display the summary DataFrame, and plot a Seaborn bar chart (or Matplotlib plot) comparing total sales across regions.',
-    starterCode: `# 1. Clean duplicates and missing values\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\ndf_clean["DiscountPct"] = df_clean["DiscountPct"].fillna(0)\ndf_clean["Units"] = df_clean["Units"].fillna(df_clean["Units"].median())\ndf_clean["UnitPrice"] = df_clean["UnitPrice"].fillna(df_clean["UnitPrice"].median())\ndf_clean["NetAmount"] = df_clean["Units"] * df_clean["UnitPrice"] * (1 - df_clean["DiscountPct"] / 100.0)\n\n# 2. Group by Region and visualize with seaborn + matplotlib\nsummary = df_clean.groupby("Region", as_index=False)["NetAmount"].sum()\nplt.figure(figsize=(7, 4))\nsns.barplot(data=summary, x="Region", y="NetAmount")\nplt.title("Net Sales by Region")\nplt.tight_layout()\nplt.show()\nsummary`,
+    starterCode: `# 1. Clean duplicates and missing values\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\ndf_clean["DiscountPct"] = df_clean["DiscountPct"].fillna(0)\ndf_clean["Units"] = df_clean["Units"].fillna(df_clean["Units"].median())\ndf_clean["UnitPrice"] = df_clean["UnitPrice"].fillna(df_clean["UnitPrice"].median())\ndf_clean["NetAmount"] = df_clean["Units"] * df_clean["UnitPrice"] * (1 - df_clean["DiscountPct"] / 100.0)\n\n# 2. Group by Region and create a seaborn barplot + summary table\n`,
     solutionCode: `import pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndf = pd.read_csv("sales_dirty.csv").drop_duplicates().copy()\ndf["Region"] = df["Region"].astype(str).str.strip().str.title()\ndf["DiscountPct"] = df["DiscountPct"].fillna(0)\ndf["Units"] = df["Units"].fillna(df["Units"].median())\ndf["UnitPrice"] = df["UnitPrice"].fillna(df["UnitPrice"].median())\ndf["NetAmount"] = df["Units"] * df["UnitPrice"] * (1 - df["DiscountPct"] / 100.0)\nsummary = df.groupby("Region", as_index=False)["NetAmount"].sum()\nplt.figure(figsize=(7, 4))\nsns.barplot(data=summary, x="Region", y="NetAmount")\nplt.title("Net Sales by Region")\nplt.tight_layout()\nplt.show()`,
     options: [],
     correctIndex: 0,
@@ -655,8 +857,8 @@ export const SAMPLE_DATASCIENCE_QUESTIONS: ExamQuestion[] = [
 
 export function createSampleDataScienceSubjectPaper(
   examId: string,
-  facultyName = 'Data Science Faculty',
-  facultyEmail = 'datascience@teksacademy.com'
+  facultyName = 'Akshith Kumar',
+  facultyEmail = 'akshithkumar@teksacademy.com'
 ): SubjectPaper {
   return {
     id: `subj-ds-colab-${Date.now().toString(36)}`,
