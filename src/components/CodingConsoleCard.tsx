@@ -285,7 +285,9 @@ export function CodingConsoleCard({
               runningTests ? (
                 <div className="flex h-full items-center justify-center gap-2 text-slate-400">
                   <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-                  Executing {language === 'java' ? 'Java compiler & runtime' : 'Python 3 runtime'}...
+                  {language === 'java'
+                    ? 'Compiling & running Java test cases in parallel (~2s)...'
+                    : 'Running Python 3 test cases in browser...'}
                 </div>
               ) : !testResults ? (
                 <div className="flex h-full flex-col items-center justify-center text-center text-slate-400">

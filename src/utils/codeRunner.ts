@@ -166,59 +166,68 @@ export function normalizeOutput(text: string): string {
     .trim();
 }
 
+async function runSingleTestCase(
+  language: CodingLanguage,
+  code: string,
+  tc: CodingTestCase
+): Promise<TestCaseResult> {
+  try {
+    const exec = await executeCode(language, code, tc.input);
+    const errText = exec.compileError || exec.stderr;
+    const actualNorm = normalizeOutput(exec.stdout);
+    const expectedNorm = normalizeOutput(tc.expectedOutput);
+    const passed = exec.exitCode === 0 && !exec.compileError && actualNorm === expectedNorm;
+
+    return {
+      testCaseId: tc.id,
+      isHidden: tc.isHidden,
+      passed,
+      input: tc.input,
+      expectedOutput: tc.expectedOutput,
+      actualOutput: exec.stdout,
+      ...(errText ? { error: errText.trim() } : {}),
+    };
+  } catch (err) {
+    return {
+      testCaseId: tc.id,
+      isHidden: tc.isHidden,
+      passed: false,
+      input: tc.input,
+      expectedOutput: tc.expectedOutput,
+      actualOutput: '',
+      error: err instanceof Error ? err.message : 'Execution failed',
+    };
+  }
+}
+
 export async function runTestCases(
   language: CodingLanguage,
   code: string,
   testCases: CodingTestCase[]
 ): Promise<TestCaseResult[]> {
-  const results: TestCaseResult[] = [];
+  if (testCases.length === 0) return [];
 
-  for (const tc of testCases) {
-    try {
-      const exec = await executeCode(language, code, tc.input);
-      const errText = exec.compileError || exec.stderr;
-      const actualNorm = normalizeOutput(exec.stdout);
-      const expectedNorm = normalizeOutput(tc.expectedOutput);
-      const passed = exec.exitCode === 0 && !exec.compileError && actualNorm === expectedNorm;
+  // Python runs in-browser on shared Pyodide sys.stdout, so run sequentially (~10ms/case)
+  if (language === 'python') {
+    const results: TestCaseResult[] = [];
+    for (const tc of testCases) {
+      results.push(await runSingleTestCase(language, code, tc));
+    }
+    return results;
+  }
 
-      results.push({
-        testCaseId: tc.id,
-        isHidden: tc.isHidden,
-        passed,
-        input: tc.input,
-        expectedOutput: tc.expectedOutput,
-        actualOutput: exec.stdout,
-        ...(errText ? { error: errText.trim() } : {}),
-      });
+  // Java compiles remotely: run up to 3 test cases in parallel so 3 cases take ~2s instead of ~15s
+  const concurrency = Math.min(3, testCases.length);
+  const results = new Array<TestCaseResult>(testCases.length);
+  let nextIdx = 0;
 
-      // If compilation failed on Java, no need to re-compile remaining test cases
-      if (exec.compileError) {
-        for (let i = results.length; i < testCases.length; i++) {
-          const rest = testCases[i];
-          results.push({
-            testCaseId: rest.id,
-            isHidden: rest.isHidden,
-            passed: false,
-            input: rest.input,
-            expectedOutput: rest.expectedOutput,
-            actualOutput: '',
-            error: exec.compileError.trim(),
-          });
-        }
-        break;
-      }
-    } catch (err) {
-      results.push({
-        testCaseId: tc.id,
-        isHidden: tc.isHidden,
-        passed: false,
-        input: tc.input,
-        expectedOutput: tc.expectedOutput,
-        actualOutput: '',
-        error: err instanceof Error ? err.message : 'Execution failed',
-      });
+  async function worker() {
+    while (nextIdx < testCases.length) {
+      const idx = nextIdx++;
+      results[idx] = await runSingleTestCase(language, code, testCases[idx]);
     }
   }
 
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
   return results;
 }

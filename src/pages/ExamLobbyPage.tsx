@@ -227,6 +227,11 @@ export function ExamLobbyPage() {
 
     setStarting(true);
     try {
+      // Request fullscreen IMMEDIATELY inside the user click gesture before any async Firestore reads
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      }
+
       if (effectiveMaxAttempts && effectiveMaxAttempts > 0) {
         const usedAttempts = await getStudentAttemptCount(
           selectedExam.id,
@@ -234,6 +239,9 @@ export function ExamLobbyPage() {
           selectedSubject?.id
         );
         if (usedAttempts >= effectiveMaxAttempts) {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen().catch(() => {});
+          }
           setError(
             `Attempt limit reached: You have already used ${usedAttempts} of ${effectiveMaxAttempts} allowed attempt${
               effectiveMaxAttempts === 1 ? '' : 's'
@@ -242,10 +250,6 @@ export function ExamLobbyPage() {
           setStarting(false);
           return;
         }
-      }
-
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
       }
 
       await recordStudentAttemptStarted(
@@ -426,7 +430,7 @@ export function ExamLobbyPage() {
             </section>
 
             {/* Step 2: Select Subject (Faculty Question Paper) */}
-            {selectedExam && subjectsForExam.length > 0 && (
+            {selectedExam && subjectsForExam.length > 0 ? (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   2. Select Your Subject ({subjectsForExam.length})
@@ -543,7 +547,16 @@ export function ExamLobbyPage() {
                   })}
                 </div>
               </section>
-            )}
+            ) : selectedExam && effectiveQuestionCount === 0 ? (
+              <section className="rounded-2xl border border-dashed border-amber-300 bg-amber-50/70 p-5 text-xs text-amber-900">
+                <p className="font-semibold">
+                  No live subjects have been published for &ldquo;{selectedExam.title}&rdquo; yet.
+                </p>
+                <p className="mt-1 text-amber-800">
+                  Once your faculty publishes a subject paper and the Super Admin makes it live, it will appear right here.
+                </p>
+              </section>
+            ) : null}
 
             {/* Strict Lockdown Rules */}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -717,6 +730,7 @@ export function ExamLobbyPage() {
                   whileTap={{ scale: 0.99 }}
                   disabled={
                     !selectedExam ||
+                    effectiveQuestionCount === 0 ||
                     (subjectsForExam.length > 0 && !selectedSubject) ||
                     starting ||
                     (selectedSchedule !== null && selectedSchedule.status !== 'open')
@@ -729,9 +743,11 @@ export function ExamLobbyPage() {
                       ? selectedSchedule.label
                       : selectedSchedule?.status === 'closed'
                         ? 'Assessment Closed'
-                        : starting
-                          ? 'Entering Fullscreen...'
-                          : 'Start Exam'}
+                        : selectedExam && effectiveQuestionCount === 0
+                          ? 'Waiting for Live Subject'
+                          : starting
+                            ? 'Entering Fullscreen...'
+                            : 'Start Exam'}
                   </span>
                   <ArrowRight className="h-4 w-4" />
                 </motion.button>

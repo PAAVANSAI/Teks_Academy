@@ -1,5 +1,5 @@
 // Vercel Serverless Function: /api/execute
-// Compiles and executes Java (OpenJDK 21) and Python fallback via custom Judge0/Piston or Wandbox.
+// Compiles and executes Java and Python via custom runner, fast Judge0 CE (~1.8s), or Wandbox fallback.
 
 interface ExecuteRequestBody {
   language?: 'java' | 'python';
@@ -16,6 +16,116 @@ interface VercelResponseLike {
   status: (code: number) => VercelResponseLike;
   json: (payload: unknown) => void;
   setHeader: (name: string, value: string) => void;
+}
+
+async function runOnJudge0(
+  baseUrl: string,
+  language: 'java' | 'python',
+  code: string,
+  stdin: string,
+  signal: AbortSignal,
+  apiKey?: string
+) {
+  const languageId =
+    language === 'java'
+      ? baseUrl.includes('ce.judge0.com')
+        ? 91 // Java JDK 17.0.6
+        : 62
+      : baseUrl.includes('ce.judge0.com')
+        ? 100 // Python 3.12.5
+        : 71;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (apiKey) {
+    headers['X-RapidAPI-Key'] = apiKey;
+  }
+
+  const jRes = await fetch(
+    `${baseUrl.replace(/\/+$/, '')}/submissions?base64_encoded=false&wait=true`,
+    {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify({
+        language_id: languageId,
+        source_code: code,
+        stdin,
+      }),
+    }
+  );
+
+  if (!jRes.ok) {
+    throw new Error(`Judge0 HTTP ${jRes.status}`);
+  }
+
+  const data = (await jRes.json()) as {
+    stdout?: string | null;
+    stderr?: string | null;
+    compile_output?: string | null;
+    message?: string | null;
+    status?: { id?: number; description?: string };
+  };
+
+  const statusId = data.status?.id ?? 3;
+  const compileError =
+    statusId === 6 ? data.compile_output || data.status?.description || '' : '';
+  const stderr =
+    data.stderr ||
+    (statusId !== 3 && statusId !== 6
+      ? data.message || data.status?.description || ''
+      : '');
+
+  return {
+    stdout: data.stdout ?? '',
+    stderr,
+    compileError,
+    exitCode: statusId === 3 ? 0 : 1,
+  };
+}
+
+async function runOnWandbox(
+  language: 'java' | 'python',
+  code: string,
+  stdin: string,
+  signal: AbortSignal
+) {
+  const compiler = language === 'java' ? 'openjdk-jdk-21+35' : 'cpython-3.12.16';
+  const preparedCode =
+    language === 'java' ? code.replace(/\bpublic\s+class\s+/g, 'class ') : code;
+
+  const wRes = await fetch('https://wandbox.org/api/compile.json', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      compiler,
+      code: preparedCode,
+      stdin,
+    }),
+  });
+
+  if (!wRes.ok) {
+    throw new Error(`Wandbox HTTP ${wRes.status}`);
+  }
+
+  const wData = (await wRes.json()) as {
+    status?: string;
+    compiler_error?: string;
+    program_output?: string;
+    program_error?: string;
+  };
+
+  const compileError = wData.compiler_error?.trim() || '';
+  const exitCode = Number(wData.status ?? '0');
+
+  return {
+    stdout: wData.program_output ?? '',
+    stderr: wData.program_error ?? '',
+    compileError,
+    exitCode: Number.isFinite(exitCode) ? exitCode : 1,
+  };
 }
 
 export default async function handler(
@@ -47,52 +157,23 @@ export default async function handler(
     const customRunnerUrl = process.env.CODE_RUNNER_URL?.trim();
     const judge0Key = process.env.JUDGE0_API_KEY?.trim();
 
-    // Option 1: Custom Judge0 endpoint (when JUDGE0_API_KEY or Judge0 URL is configured)
-    if (customRunnerUrl && (judge0Key || customRunnerUrl.includes('judge0'))) {
-      const languageId = language === 'java' ? 62 : 71;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (judge0Key) {
-        headers['X-RapidAPI-Key'] = judge0Key;
+    // Option 1: Custom Judge0 or Piston runner via env var
+    if (customRunnerUrl) {
+      if (judge0Key || customRunnerUrl.includes('judge0')) {
+        const result = await runOnJudge0(
+          customRunnerUrl,
+          language,
+          code,
+          stdin,
+          controller.signal,
+          judge0Key
+        );
+        res.status(200).json({ ...result, executionTimeMs: Date.now() - startMs });
+        return;
       }
 
-      const jRes = await fetch(
-        `${customRunnerUrl.replace(/\/+$/, '')}/submissions?base64_encoded=false&wait=true`,
-        {
-          method: 'POST',
-          headers,
-          signal: controller.signal,
-          body: JSON.stringify({
-            language_id: languageId,
-            source_code: code,
-            stdin,
-          }),
-        }
-      );
-
-      const data = (await jRes.json()) as {
-        stdout?: string | null;
-        stderr?: string | null;
-        compile_output?: string | null;
-        status?: { id?: number; description?: string };
-      };
-
-      res.status(200).json({
-        stdout: data.stdout ?? '',
-        stderr: data.stderr ?? '',
-        compileError: data.compile_output ?? '',
-        exitCode: data.status?.id === 3 ? 0 : 1,
-        executionTimeMs: Date.now() - startMs,
-      });
-      return;
-    }
-
-    // Option 2: Self-hosted Piston endpoint if CODE_RUNNER_URL is set
-    if (customRunnerUrl) {
       const fileName = language === 'java' ? 'Main.java' : 'main.py';
       const version = language === 'java' ? '15.0.2' : '3.10.0';
-
       const pRes = await fetch(customRunnerUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -106,20 +187,17 @@ export default async function handler(
           compile_timeout: 10000,
         }),
       });
-
       if (!pRes.ok) {
         const errText = await pRes.text();
         res.status(502).json({
-          error: `Code runner returned ${pRes.status}: ${errText.slice(0, 200)}`,
+          error: `Runner returned ${pRes.status}: ${errText.slice(0, 200)}`,
         });
         return;
       }
-
       const pData = (await pRes.json()) as {
         compile?: { stderr?: string; code?: number };
         run?: { stdout?: string; stderr?: string; code?: number };
       };
-
       const compileError = pData.compile?.code ? pData.compile.stderr || '' : '';
       res.status(200).json({
         stdout: pData.run?.stdout ?? '',
@@ -131,54 +209,26 @@ export default async function handler(
       return;
     }
 
-    // Option 3: Public Wandbox OpenJDK 21 / CPython 3.12 API (no key required)
-    const compiler = language === 'java' ? 'openjdk-jdk-21+35' : 'cpython-3.12.16';
-    // Wandbox compiles Java inside prog.java, so top-level `public class` must become `class`
-    const preparedCode =
-      language === 'java' ? code.replace(/\bpublic\s+class\s+/g, 'class ') : code;
-
-    let wRes: Response | null = null;
-    for (let retry = 0; retry < 3; retry++) {
-      wRes = await fetch('https://wandbox.org/api/compile.json', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          compiler,
-          code: preparedCode,
-          stdin,
-        }),
-      });
-      if (wRes.status !== 429 && wRes.status !== 503) break;
-      await new Promise((r) => setTimeout(r, 400 + Math.floor(Math.random() * 500)));
-    }
-
-    if (!wRes || !wRes.ok) {
-      const errText = wRes ? await wRes.text() : 'No response';
-      res.status(502).json({
-        error: `Compiler returned ${wRes?.status ?? 502}: ${errText.slice(0, 200)}`,
-      });
+    // Option 2: Fast Judge0 CE (~1.8s) with automatic Wandbox fallback
+    try {
+      const result = await runOnJudge0(
+        'https://ce.judge0.com',
+        language,
+        code,
+        stdin,
+        controller.signal
+      );
+      res.status(200).json({ ...result, executionTimeMs: Date.now() - startMs });
       return;
+    } catch {
+      const fallback = await runOnWandbox(
+        language,
+        code,
+        stdin,
+        controller.signal
+      );
+      res.status(200).json({ ...fallback, executionTimeMs: Date.now() - startMs });
     }
-
-    const wData = (await wRes.json()) as {
-      status?: string;
-      compiler_error?: string;
-      compiler_message?: string;
-      program_output?: string;
-      program_error?: string;
-    };
-
-    const compileError = wData.compiler_error?.trim() || '';
-    const exitCode = Number(wData.status ?? '0');
-
-    res.status(200).json({
-      stdout: wData.program_output ?? '',
-      stderr: wData.program_error ?? '',
-      compileError,
-      exitCode: Number.isFinite(exitCode) ? exitCode : 1,
-      executionTimeMs: Date.now() - startMs,
-    });
   } catch (err) {
     const msg =
       err instanceof Error && err.name === 'AbortError'

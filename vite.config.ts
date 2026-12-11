@@ -32,6 +32,54 @@ function localExecuteApiPlugin(): Plugin {
             }
 
             const startMs = Date.now();
+            try {
+              const jRes = await fetch(
+                'https://ce.judge0.com/submissions?base64_encoded=false&wait=true',
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    language_id: language === 'java' ? 91 : 100,
+                    source_code: code,
+                    stdin,
+                  }),
+                }
+              );
+              if (jRes.ok) {
+                const jData = (await jRes.json()) as {
+                  stdout?: string | null;
+                  stderr?: string | null;
+                  compile_output?: string | null;
+                  message?: string | null;
+                  status?: { id?: number; description?: string };
+                };
+                const statusId = jData.status?.id ?? 3;
+                const compileError =
+                  statusId === 6
+                    ? jData.compile_output || jData.status?.description || ''
+                    : '';
+                const stderr =
+                  jData.stderr ||
+                  (statusId !== 3 && statusId !== 6
+                    ? jData.message || jData.status?.description || ''
+                    : '');
+                res.statusCode = 200;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(
+                  JSON.stringify({
+                    stdout: jData.stdout ?? '',
+                    stderr,
+                    compileError,
+                    exitCode: statusId === 3 ? 0 : 1,
+                    executionTimeMs: Date.now() - startMs,
+                  })
+                );
+                return;
+              }
+            } catch {
+              // Fall back to Wandbox
+            }
+
             const compiler =
               language === 'java' ? 'openjdk-jdk-21+35' : 'cpython-3.12.16';
             const preparedCode =
