@@ -25,7 +25,11 @@ import {
   PaperStatus,
   SubjectPaper,
 } from '../types/exam';
-import { DEFAULT_QUESTION_TIME_SECONDS } from '../data/sampleExams';
+import {
+  DEFAULT_QUESTION_TIME_SECONDS,
+  SAMPLE_CODING_QUESTIONS,
+  SAMPLE_CODING_SECTIONS,
+} from '../data/sampleExams';
 import { slugifyExamId } from '../utils/formatters';
 import { normalizeSubjectPaper } from '../utils/examPaper';
 import { DEFAULT_STARTER_CODE } from '../utils/codeRunner';
@@ -274,6 +278,44 @@ export function SubjectManagerModal({
       ...prev,
       createEmptyCodingQuestion(targetSecId, 'python'),
     ]);
+  };
+
+  const handleLoadSampleCodingTests = () => {
+    const existingIds = new Set(sections.map((s) => s.id));
+    const mergedSections = [...sections];
+    const secMap = new Map<string, string>();
+
+    for (const sampleSec of SAMPLE_CODING_SECTIONS) {
+      if (existingIds.has(sampleSec.id)) {
+        secMap.set(sampleSec.id, sampleSec.id);
+      } else {
+        const newId = `sec_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        mergedSections.push({ ...sampleSec, id: newId });
+        secMap.set(sampleSec.id, newId);
+      }
+    }
+
+    const clonedQuestions: ExamQuestion[] = SAMPLE_CODING_QUESTIONS.map((q) => ({
+      ...q,
+      id: `code_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sectionId: secMap.get(q.sectionId) ?? mergedSections[0].id,
+      testCases: q.testCases?.map((tc) => ({
+        ...tc,
+        id: `tc_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      })),
+    }));
+
+    setSections(mergedSections);
+    setQuestions((prev) => {
+      const isOnlyStarterBlank =
+        prev.length === 1 &&
+        !prev[0].question.trim() &&
+        prev[0].options.every((o) => !o.trim());
+      return isOnlyStarterBlank ? clonedQuestions : [...prev, ...clonedQuestions];
+    });
+    setUploadNotice(
+      'Added 4 sample Python 3 & Java 21 compiler test questions (with sample + hidden test cases).'
+    );
   };
 
   const handleAddTestCase = (qId: string) => {
@@ -1105,6 +1147,13 @@ export function SubjectManagerModal({
                       <Code2 className="h-3.5 w-3.5" />
                       Add Coding (Python / Java)
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleCodingTests}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      Load Sample Python + Java Tests
+                    </button>
                   </div>
                 </div>
 
@@ -1241,7 +1290,7 @@ export function SubjectManagerModal({
                                 className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-900"
                               >
                                 <option value="python">Python 3 (In-Browser Wasm)</option>
-                                <option value="java">Java 15 (Cloud Compiler)</option>
+                                <option value="java">Java 21 (Cloud Compiler)</option>
                               </select>
                             </div>
                           </div>

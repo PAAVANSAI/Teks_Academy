@@ -1,5 +1,5 @@
 // Vercel Serverless Function: /api/execute
-// Compiles and executes Java (or Python fallback) via Piston or custom Judge0/Piston runner.
+// Compiles and executes Java (OpenJDK 21) and Python fallback via custom Judge0/Piston or Wandbox.
 
 interface ExecuteRequestBody {
   language?: 'java' | 'python';
@@ -49,7 +49,7 @@ export default async function handler(
 
     // Option 1: Custom Judge0 endpoint (when JUDGE0_API_KEY or Judge0 URL is configured)
     if (customRunnerUrl && (judge0Key || customRunnerUrl.includes('judge0'))) {
-      const languageId = language === 'java' ? 62 : 71; // Judge0 CE Java (OpenJDK 13) / Python 3
+      const languageId = language === 'java' ? 62 : 71;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
@@ -88,45 +88,90 @@ export default async function handler(
       return;
     }
 
-    // Option 2: Piston v2 API (self-hosted CODE_RUNNER_URL or default emkc.org Piston)
-    const pistonEndpoint =
-      customRunnerUrl || 'https://emkc.org/api/v2/piston/execute';
-    const fileName = language === 'java' ? 'Main.java' : 'main.py';
-    const version = language === 'java' ? '15.0.2' : '3.10.0';
+    // Option 2: Self-hosted Piston endpoint if CODE_RUNNER_URL is set
+    if (customRunnerUrl) {
+      const fileName = language === 'java' ? 'Main.java' : 'main.py';
+      const version = language === 'java' ? '15.0.2' : '3.10.0';
 
-    const pRes = await fetch(pistonEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        language,
-        version,
-        files: [{ name: fileName, content: code }],
-        stdin,
-        run_timeout: 5000,
-        compile_timeout: 10000,
-      }),
-    });
+      const pRes = await fetch(customRunnerUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          language,
+          version,
+          files: [{ name: fileName, content: code }],
+          stdin,
+          run_timeout: 5000,
+          compile_timeout: 10000,
+        }),
+      });
 
-    if (!pRes.ok) {
-      const errText = await pRes.text();
-      res.status(502).json({
-        error: `Code runner returned ${pRes.status}: ${errText.slice(0, 200)}`,
+      if (!pRes.ok) {
+        const errText = await pRes.text();
+        res.status(502).json({
+          error: `Code runner returned ${pRes.status}: ${errText.slice(0, 200)}`,
+        });
+        return;
+      }
+
+      const pData = (await pRes.json()) as {
+        compile?: { stderr?: string; code?: number };
+        run?: { stdout?: string; stderr?: string; code?: number };
+      };
+
+      const compileError = pData.compile?.code ? pData.compile.stderr || '' : '';
+      res.status(200).json({
+        stdout: pData.run?.stdout ?? '',
+        stderr: pData.run?.stderr ?? '',
+        compileError,
+        exitCode: compileError ? pData.compile?.code ?? 1 : pData.run?.code ?? 0,
+        executionTimeMs: Date.now() - startMs,
       });
       return;
     }
 
-    const pData = (await pRes.json()) as {
-      compile?: { stdout?: string; stderr?: string; code?: number };
-      run?: { stdout?: string; stderr?: string; code?: number };
+    // Option 3: Public Wandbox OpenJDK 21 / CPython 3.12 API (no key required)
+    const compiler = language === 'java' ? 'openjdk-jdk-21+35' : 'cpython-3.12.16';
+    // Wandbox compiles Java inside prog.java, so top-level `public class` must become `class`
+    const preparedCode =
+      language === 'java' ? code.replace(/\bpublic\s+class\s+/g, 'class ') : code;
+
+    const wRes = await fetch('https://wandbox.org/api/compile.json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        compiler,
+        code: preparedCode,
+        stdin,
+      }),
+    });
+
+    if (!wRes.ok) {
+      const errText = await wRes.text();
+      res.status(502).json({
+        error: `Compiler returned ${wRes.status}: ${errText.slice(0, 200)}`,
+      });
+      return;
+    }
+
+    const wData = (await wRes.json()) as {
+      status?: string;
+      compiler_error?: string;
+      compiler_message?: string;
+      program_output?: string;
+      program_error?: string;
     };
 
-    const compileError = pData.compile?.code ? pData.compile.stderr || '' : '';
+    const compileError = wData.compiler_error?.trim() || '';
+    const exitCode = Number(wData.status ?? '0');
+
     res.status(200).json({
-      stdout: pData.run?.stdout ?? '',
-      stderr: pData.run?.stderr ?? '',
+      stdout: wData.program_output ?? '',
+      stderr: wData.program_error ?? '',
       compileError,
-      exitCode: compileError ? pData.compile?.code ?? 1 : pData.run?.code ?? 0,
+      exitCode: Number.isFinite(exitCode) ? exitCode : 1,
       executionTimeMs: Date.now() - startMs,
     });
   } catch (err) {

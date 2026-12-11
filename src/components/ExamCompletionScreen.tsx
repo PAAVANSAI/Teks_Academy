@@ -370,7 +370,7 @@ export function ExamCompletionScreen({
                       <div className="mt-3 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
-                            {ans.codingLanguage === 'java' ? 'Java 15' : 'Python 3'}
+                            {ans.codingLanguage === 'java' ? 'Java 21' : 'Python 3'}
                           </span>
                           <span className="font-mono font-semibold text-slate-700">
                             Passed {ans.passedTests ?? 0} / {ans.totalTests ?? 0} test cases

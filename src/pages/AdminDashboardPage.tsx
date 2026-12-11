@@ -24,6 +24,7 @@ import {
   Rocket,
   PauseCircle,
   Clock3,
+  Code2,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { MetricCard } from '../components/MetricCard';
@@ -76,6 +77,7 @@ import {
   normalizeExamDefinition,
   normalizeSubjectPaper,
 } from '../utils/examPaper';
+import { createSampleCodingSubjectPaper } from '../data/sampleExams';
 import { formatTimestamp, slugifyExamId } from '../utils/formatters';
 import {
   exportAllAttemptsExcel,
@@ -348,6 +350,24 @@ export function AdminDashboardPage() {
       setIsExamFallback(false);
       setIsSubjectFallback(false);
       showNotice('Sample Shared Exam and Faculty Subjects seeded.');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleAddSampleCodingToExam = async (targetExam: ExamDefinition) => {
+    setSeeding(true);
+    try {
+      const codingSubject = createSampleCodingSubjectPaper(
+        targetExam.id,
+        adminUser?.displayName || 'Coding Lab Coordinator',
+        adminUser?.email || PRIMARY_SUPER_ADMIN_EMAIL
+      );
+      await saveSubjectPaper(codingSubject);
+      showNotice(
+        `Added live "Java & Python Compiler Test Lab" (4 questions) to "${targetExam.title}"!`
+      );
+      setActiveTab('subjects');
     } finally {
       setSeeding(false);
     }
@@ -829,18 +849,29 @@ export function AdminDashboardPage() {
               </div>
 
               {isSuperAdmin && (
-                <button
-                  type="button"
-                  disabled={exams.length === 0}
-                  onClick={() => {
-                    setEditingSubject(null);
-                    setIsSubjectModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Assign Another Subject
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={exams.length === 0 || seeding}
+                    onClick={() => exams[0] && void handleAddSampleCodingToExam(exams[0])}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    + Add Python &amp; Java Test Lab
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exams.length === 0}
+                    onClick={() => {
+                      setEditingSubject(null);
+                      setIsSubjectModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Assign Another Subject
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1442,6 +1473,15 @@ export function AdminDashboardPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={seeding}
+                      onClick={() => void handleAddSampleCodingToExam(exam)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      + Add Python &amp; Java Tests
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleCopyUrl(exam.id, shareUrl)}

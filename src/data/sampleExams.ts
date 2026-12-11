@@ -1,6 +1,197 @@
-import { ExamDefinition, SubjectPaper } from '../types/exam';
+import {
+  ExamDefinition,
+  ExamQuestion,
+  ExamSection,
+  SubjectPaper,
+} from '../types/exam';
 
 export const DEFAULT_QUESTION_TIME_SECONDS = 60;
+
+export const SAMPLE_CODING_SECTIONS: ExamSection[] = [
+  {
+    id: 'sec-code-python',
+    title: 'Section 1: Python 3 Compiler Tests',
+    description: 'Write clean Python 3 code reading from standard input.',
+    sectionTimeLimitSeconds: 420,
+    defaultQuestionTimeSeconds: 180,
+    questionCountLimit: null,
+  },
+  {
+    id: 'sec-code-java',
+    title: 'Section 2: Java 21 Compiler Tests',
+    description: 'Implement your solution inside public class Main.',
+    sectionTimeLimitSeconds: 420,
+    defaultQuestionTimeSeconds: 180,
+    questionCountLimit: null,
+  },
+];
+
+export const SAMPLE_CODING_QUESTIONS: ExamQuestion[] = [
+  {
+    id: 'code-py-1',
+    sectionId: 'sec-code-python',
+    type: 'coding',
+    language: 'python',
+    category: 'Python Arrays',
+    timeLimitSeconds: 180,
+    question:
+      'Given an integer N on the first line and N space-separated integers on the second line, print the sum of all even numbers in the list.',
+    starterCode: `n = int(input().strip())\nnums = list(map(int, input().split()))\n\n# Write your logic below and print the result\n`,
+    solutionCode: `n = int(input().strip())\nnums = list(map(int, input().split()))\nprint(sum(x for x in nums if x % 2 == 0))`,
+    options: [],
+    correctIndex: 0,
+    testCases: [
+      {
+        id: 'tc-py-1',
+        input: '5\n1 2 3 4 6',
+        expectedOutput: '12',
+        isHidden: false,
+      },
+      {
+        id: 'tc-py-2',
+        input: '4\n1 3 5 7',
+        expectedOutput: '0',
+        isHidden: false,
+      },
+      {
+        id: 'tc-py-3',
+        input: '6\n10 -4 3 8 1 2',
+        expectedOutput: '16',
+        isHidden: true,
+      },
+    ],
+  },
+  {
+    id: 'code-py-2',
+    sectionId: 'sec-code-python',
+    type: 'coding',
+    language: 'python',
+    category: 'Python Strings',
+    timeLimitSeconds: 180,
+    question:
+      'Read a single line string S and print the total number of vowels (a, e, i, o, u — case-insensitive) present in S.',
+    starterCode: `s = input()\n\n# Count vowels and print the integer count\n`,
+    solutionCode: `s = input().lower()\nprint(sum(1 for ch in s if ch in "aeiou"))`,
+    options: [],
+    correctIndex: 0,
+    testCases: [
+      {
+        id: 'tc-py2-1',
+        input: 'Teks Academy',
+        expectedOutput: '4',
+        isHidden: false,
+      },
+      {
+        id: 'tc-py2-2',
+        input: 'rhythm',
+        expectedOutput: '0',
+        isHidden: false,
+      },
+      {
+        id: 'tc-py2-3',
+        input: 'AEIOUaeiou',
+        expectedOutput: '10',
+        isHidden: true,
+      },
+    ],
+  },
+  {
+    id: 'code-java-1',
+    sectionId: 'sec-code-java',
+    type: 'coding',
+    language: 'java',
+    category: 'Java Strings',
+    timeLimitSeconds: 180,
+    question:
+      'Read a single word from standard input and print "YES" if it is a palindrome (case-insensitive), otherwise print "NO".',
+    starterCode: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNext()) return;\n        String s = sc.next();\n        // Print YES or NO\n        \n    }\n}\n`,
+    solutionCode: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNext()) return;\n        String s = sc.next().toLowerCase();\n        String rev = new StringBuilder(s).reverse().toString();\n        System.out.println(s.equals(rev) ? "YES" : "NO");\n    }\n}`,
+    options: [],
+    correctIndex: 0,
+    testCases: [
+      {
+        id: 'tc-java-1',
+        input: 'Madam',
+        expectedOutput: 'YES',
+        isHidden: false,
+      },
+      {
+        id: 'tc-java-2',
+        input: 'TeksAcademy',
+        expectedOutput: 'NO',
+        isHidden: false,
+      },
+      {
+        id: 'tc-java-3',
+        input: 'RaceCar',
+        expectedOutput: 'YES',
+        isHidden: true,
+      },
+    ],
+  },
+  {
+    id: 'code-java-2',
+    sectionId: 'sec-code-java',
+    type: 'coding',
+    language: 'java',
+    category: 'Java Arrays',
+    timeLimitSeconds: 180,
+    question:
+      'Given an integer N followed by N integers on standard input, print the maximum integer among them.',
+    starterCode: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        // Read n integers and print the maximum\n        \n    }\n}\n`,
+    solutionCode: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int maxVal = Integer.MIN_VALUE;\n        for (int i = 0; i < n; i++) {\n            maxVal = Math.max(maxVal, sc.nextInt());\n        }\n        System.out.println(maxVal);\n    }\n}`,
+    options: [],
+    correctIndex: 0,
+    testCases: [
+      {
+        id: 'tc-java2-1',
+        input: '5\n3 9 2 14 7',
+        expectedOutput: '14',
+        isHidden: false,
+      },
+      {
+        id: 'tc-java2-2',
+        input: '3\n-10 -3 -25',
+        expectedOutput: '-3',
+        isHidden: false,
+      },
+      {
+        id: 'tc-java2-3',
+        input: '4\n0 0 0 0',
+        expectedOutput: '0',
+        isHidden: true,
+      },
+    ],
+  },
+];
+
+export function createSampleCodingSubjectPaper(
+  examId: string,
+  facultyName = 'Prof. Vikram Reddy',
+  facultyEmail = 'vikram.coding@institute.demo'
+): SubjectPaper {
+  return {
+    id: `subj-coding-lab-${Date.now().toString(36)}`,
+    examId,
+    subjectName: 'Java & Python Compiler Test Lab',
+    description:
+      'Live coding verification paper with 2 Python 3 and 2 Java 21 problems + automated sample & hidden test cases.',
+    facultyName,
+    facultyEmail: facultyEmail.trim().toLowerCase(),
+    defaultQuestionTimeSeconds: 180,
+    maxQuestionsToServe: null,
+    shuffleQuestions: false,
+    maxAttemptsPerStudent: null,
+    paperStatus: 'live',
+    isActive: true,
+    createdAt: Date.now(),
+    sections: SAMPLE_CODING_SECTIONS.map((s) => ({ ...s })),
+    questions: SAMPLE_CODING_QUESTIONS.map((q) => ({
+      ...q,
+      testCases: q.testCases?.map((tc) => ({ ...tc })),
+    })),
+  };
+}
 
 export const SAMPLE_EXAMS: ExamDefinition[] = [
   {
@@ -316,93 +507,7 @@ export const SAMPLE_SUBJECTS: SubjectPaper[] = [
     paperStatus: 'live',
     isActive: true,
     createdAt: 1735689600200,
-    sections: [
-      {
-        id: 'sec-code-python',
-        title: 'Section 1: Python Problem Solving',
-        description: 'Write clean Python 3 code reading from standard input.',
-        sectionTimeLimitSeconds: 300,
-        defaultQuestionTimeSeconds: 180,
-        questionCountLimit: null,
-      },
-      {
-        id: 'sec-code-java',
-        title: 'Section 2: Java Programming',
-        description: 'Implement your solution inside public class Main.',
-        sectionTimeLimitSeconds: 300,
-        defaultQuestionTimeSeconds: 180,
-        questionCountLimit: null,
-      },
-    ],
-    questions: [
-      {
-        id: 'code-py-1',
-        sectionId: 'sec-code-python',
-        type: 'coding',
-        language: 'python',
-        category: 'Python Arrays',
-        timeLimitSeconds: 180,
-        question:
-          'Given an integer N on the first line and N space-separated integers on the second line, print the sum of all even numbers in the list.',
-        starterCode: `n = int(input().strip())\nnums = list(map(int, input().split()))\n\n# Write your logic below and print the result\n`,
-        solutionCode: `n = int(input().strip())\nnums = list(map(int, input().split()))\nprint(sum(x for x in nums if x % 2 == 0))`,
-        options: [],
-        correctIndex: 0,
-        testCases: [
-          {
-            id: 'tc-py-1',
-            input: '5\n1 2 3 4 6',
-            expectedOutput: '12',
-            isHidden: false,
-          },
-          {
-            id: 'tc-py-2',
-            input: '4\n1 3 5 7',
-            expectedOutput: '0',
-            isHidden: false,
-          },
-          {
-            id: 'tc-py-3',
-            input: '6\n10 -4 3 8 1 2',
-            expectedOutput: '16',
-            isHidden: true,
-          },
-        ],
-      },
-      {
-        id: 'code-java-1',
-        sectionId: 'sec-code-java',
-        type: 'coding',
-        language: 'java',
-        category: 'Java Strings',
-        timeLimitSeconds: 180,
-        question:
-          'Read a single word from standard input and print "YES" if it is a palindrome (case-insensitive), otherwise print "NO".',
-        starterCode: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNext()) return;\n        String s = sc.next();\n        // Print YES or NO\n        \n    }\n}\n`,
-        solutionCode: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNext()) return;\n        String s = sc.next().toLowerCase();\n        String rev = new StringBuilder(s).reverse().toString();\n        System.out.println(s.equals(rev) ? "YES" : "NO");\n    }\n}`,
-        options: [],
-        correctIndex: 0,
-        testCases: [
-          {
-            id: 'tc-java-1',
-            input: 'Madam',
-            expectedOutput: 'YES',
-            isHidden: false,
-          },
-          {
-            id: 'tc-java-2',
-            input: 'TeksAcademy',
-            expectedOutput: 'NO',
-            isHidden: false,
-          },
-          {
-            id: 'tc-java-3',
-            input: 'RaceCar',
-            expectedOutput: 'YES',
-            isHidden: true,
-          },
-        ],
-      },
-    ],
+    sections: SAMPLE_CODING_SECTIONS,
+    questions: SAMPLE_CODING_QUESTIONS,
   },
 ];

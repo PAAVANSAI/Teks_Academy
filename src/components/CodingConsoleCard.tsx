@@ -120,7 +120,7 @@ export function CodingConsoleCard({
               }`}
             >
               <Code2 className="h-3 w-3" />
-              {language === 'java' ? 'Java 15' : 'Python 3'}
+              {language === 'java' ? 'Java 21' : 'Python 3'}
             </span>
           </div>
 

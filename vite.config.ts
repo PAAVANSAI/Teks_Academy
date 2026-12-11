@@ -32,50 +32,52 @@ function localExecuteApiPlugin(): Plugin {
             }
 
             const startMs = Date.now();
-            const fileName = language === 'java' ? 'Main.java' : 'main.py';
-            const version = language === 'java' ? '15.0.2' : '3.10.0';
+            const compiler =
+              language === 'java' ? 'openjdk-jdk-21+35' : 'cpython-3.12.16';
+            const preparedCode =
+              language === 'java'
+                ? code.replace(/\bpublic\s+class\s+/g, 'class ')
+                : code;
 
-            const pRes = await fetch('https://emkc.org/api/v2/piston/execute', {
+            const wRes = await fetch('https://wandbox.org/api/compile.json', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                language,
-                version,
-                files: [{ name: fileName, content: code }],
+                compiler,
+                code: preparedCode,
                 stdin,
-                run_timeout: 5000,
-                compile_timeout: 10000,
               }),
             });
 
-            if (!pRes.ok) {
-              const errText = await pRes.text();
+            if (!wRes.ok) {
+              const errText = await wRes.text();
               res.statusCode = 502;
               res.setHeader('Content-Type', 'application/json');
               res.end(
                 JSON.stringify({
-                  error: `Runner returned ${pRes.status}: ${errText.slice(0, 200)}`,
+                  error: `Compiler returned ${wRes.status}: ${errText.slice(0, 200)}`,
                 })
               );
               return;
             }
 
-            const pData = (await pRes.json()) as {
-              compile?: { stderr?: string; code?: number };
-              run?: { stdout?: string; stderr?: string; code?: number };
+            const wData = (await wRes.json()) as {
+              status?: string;
+              compiler_error?: string;
+              program_output?: string;
+              program_error?: string;
             };
-            const compileError = pData.compile?.code ? pData.compile.stderr || '' : '';
+            const compileError = wData.compiler_error?.trim() || '';
+            const exitCode = Number(wData.status ?? '0');
 
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
             res.end(
               JSON.stringify({
-                stdout: pData.run?.stdout ?? '',
-                stderr: pData.run?.stderr ?? '',
+                stdout: wData.program_output ?? '',
+                stderr: wData.program_error ?? '',
                 compileError,
-                exitCode: compileError
-                  ? pData.compile?.code ?? 1
-                  : pData.run?.code ?? 0,
+                exitCode: Number.isFinite(exitCode) ? exitCode : 1,
                 executionTimeMs: Date.now() - startMs,
               })
             );
