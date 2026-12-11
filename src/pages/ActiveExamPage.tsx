@@ -23,6 +23,15 @@ import {
   PaperItem,
 } from '../utils/examPaper';
 import { DEFAULT_STARTER_CODE, runTestCases } from '../utils/codeRunner';
+import {
+  buildDefaultColabCells,
+  ColabNotebookCell,
+  combineColabCells,
+  resetColabKernel,
+  runColabCell,
+  runDataScienceTestCases,
+  sanitizeDatasetFileName,
+} from '../utils/dataScienceRunner';
 import { formatDurationMMSS } from '../utils/formatters';
 import {
   CodingLanguage,
@@ -37,6 +46,12 @@ import {
 const CodingConsoleCard = lazy(() =>
   import('../components/CodingConsoleCard').then((m) => ({
     default: m.CodingConsoleCard,
+  }))
+);
+
+const DataScienceColabCard = lazy(() =>
+  import('../components/DataScienceColabCard').then((m) => ({
+    default: m.DataScienceColabCard,
   }))
 );
 
@@ -79,9 +94,10 @@ export function ActiveExamPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
-  // Coding question state
+  // Coding & Data Science Colab question state
   const [activeCodingLang, setActiveCodingLang] = useState<CodingLanguage>('python');
   const [codeValue, setCodeValue] = useState<string>('');
+  const [dsCells, setDsCells] = useState<ColabNotebookCell[]>([]);
   const [codingResults, setCodingResults] = useState<TestCaseResult[] | null>(null);
   const [gradingCode, setGradingCode] = useState(false);
 
@@ -108,6 +124,7 @@ export function ActiveExamPage() {
     java: DEFAULT_STARTER_CODE.java,
   });
   const codeValueRef = useRef<string>('');
+  const dsCellsRef = useRef<ColabNotebookCell[]>([]);
   const codingResultsRef = useRef<TestCaseResult[] | null>(null);
   const questionDeadlineRef = useRef<number>(Date.now() + 60_000);
   const sectionDeadlineRef = useRef<number | null>(null);
@@ -124,6 +141,7 @@ export function ActiveExamPage() {
   selectedIndexRef.current = selectedIndex;
   activeCodingLangRef.current = activeCodingLang;
   codeValueRef.current = codeValue;
+  dsCellsRef.current = dsCells;
   codingResultsRef.current = codingResults;
 
   useEffect(() => {
@@ -172,6 +190,15 @@ export function ActiveExamPage() {
         activeCodingLangRef.current = lang;
         setCodeValue(drafts[lang]);
         codeValueRef.current = drafts[lang];
+        setCodingResults(null);
+        codingResultsRef.current = null;
+      } else if (item.question.type === 'datascience') {
+        const starterCells = buildDefaultColabCells(
+          item.question.datasetFileName,
+          item.question.starterCode
+        );
+        setDsCells(starterCells);
+        dsCellsRef.current = starterCells;
         setCodingResults(null);
         codingResultsRef.current = null;
       } else {
@@ -290,6 +317,7 @@ export function ActiveExamPage() {
         language?: CodingLanguage;
         code: string;
         results: TestCaseResult[];
+        dsCells?: ColabNotebookCell[];
       }
     ): QuestionAnswerRecord => {
       const q = item.question;
@@ -300,6 +328,78 @@ export function ActiveExamPage() {
               q.timeLimitSeconds,
               Math.max(1, Math.round((Date.now() - questionStartRef.current) / 1000))
             );
+
+      if (q.type === 'datascience') {
+        const cells = codingOverride?.dsCells ?? [];
+        const results = codingOverride?.results ?? [];
+        const totalTests = q.testCases?.length ?? 0;
+        const passedTests = results.filter((r) => r.passed).length;
+        const hasExecuted = cells.some((c) => Boolean(c.result));
+        const hasErrors = cells.some((c) => Boolean(c.result && c.result.exitCode !== 0));
+        const combinedCode = codingOverride?.code ?? '';
+
+        const collectedOutputs: string[] = [];
+        const collectedCharts: string[] = [];
+        let chartBytes = 0;
+
+        cells.forEach((cell, cIdx) => {
+          const r = cell.result;
+          if (!r) return;
+          const parts: string[] = [];
+          if (r.stdout.trim()) parts.push(r.stdout.trim());
+          if (r.dataframe) {
+            parts.push(
+              `[DataFrame: ${r.dataframe.totalRows} rows x ${r.dataframe.totalCols} cols]`
+            );
+          } else if (r.resultText.trim()) {
+            parts.push(r.resultText.trim());
+          }
+          if (r.stderr.trim()) parts.push(`Error: ${r.stderr.trim()}`);
+          if (parts.length > 0) {
+            collectedOutputs.push(`--- Cell [${cIdx + 1}] ---\n${parts.join('\n')}`);
+          }
+          for (const chart of r.charts) {
+            if (collectedCharts.length >= 3) break;
+            if (chartBytes + chart.length > 220_000) break;
+            collectedCharts.push(chart);
+            chartBytes += chart.length;
+          }
+        });
+
+        const isCorrect =
+          totalTests > 0
+            ? passedTests === totalTests
+            : hasExecuted && !hasErrors && combinedCode.trim().length > 0;
+
+        return {
+          questionId: q.id,
+          questionType: 'datascience',
+          sectionId: item.section.id,
+          sectionTitle: item.section.title,
+          questionText: q.question,
+          options: [],
+          selectedIndex: null,
+          correctIndex: 0,
+          codingLanguage: 'python',
+          submittedCode: combinedCode,
+          ...(q.solutionCode ? { solutionCode: q.solutionCode } : {}),
+          ...(q.datasetFileName
+            ? { datasetFileName: sanitizeDatasetFileName(q.datasetFileName) }
+            : {}),
+          ...(collectedOutputs.length > 0
+            ? { dsOutputText: collectedOutputs.join('\n\n').slice(0, 6000) }
+            : {}),
+          ...(collectedCharts.length > 0 ? { dsCharts: collectedCharts } : {}),
+          passedTests,
+          totalTests,
+          testResults: results,
+          isCorrect,
+          timeSpentSeconds:
+            timedOut && elapsedOverride === undefined ? q.timeLimitSeconds : elapsed,
+          timeLimitSeconds: q.timeLimitSeconds,
+          timedOut,
+        };
+      }
 
       if (q.type === 'coding') {
         const lang: CodingLanguage = codingOverride?.language ?? activeCodingLangRef.current;
@@ -386,7 +486,31 @@ export function ActiveExamPage() {
         paper[currentIndexRef.current]
       ) {
         const curItem = paper[currentIndexRef.current];
-        if (curItem.question.type === 'coding') {
+        if (curItem.question.type === 'datascience') {
+          let results = codingResultsRef.current ?? [];
+          const cells = dsCellsRef.current;
+          const combined = combineColabCells(cells);
+          if (status === 'Completed' && (curItem.question.testCases?.length ?? 0) > 0) {
+            try {
+              results = await runDataScienceTestCases(
+                combined,
+                curItem.question.testCases ?? [],
+                curItem.question.datasetFileName,
+                curItem.question.datasetContent
+              );
+            } catch {
+              // keep cached results
+            }
+          }
+          finalAnswers.push(
+            buildRecordForItem(curItem, null, false, undefined, {
+              language: 'python',
+              code: combined,
+              results,
+              dsCells: cells,
+            })
+          );
+        } else if (curItem.question.type === 'coding') {
           let results = codingResultsRef.current ?? [];
           const lang = activeCodingLangRef.current;
           // On clean finish or timeout, run full grading if not already graded
@@ -467,7 +591,59 @@ export function ActiveExamPage() {
       if (!currentItem) return;
 
       let record: QuestionAnswerRecord;
-      if (currentItem.question.type === 'coding') {
+      if (currentItem.question.type === 'datascience') {
+        const allTests = currentItem.question.testCases ?? [];
+        let cells = dsCellsRef.current;
+        const combined = combineColabCells(cells);
+        let results = codingResultsRef.current ?? [];
+
+        if (!timedOut) {
+          setGradingCode(true);
+          try {
+            if (!cells.some((c) => Boolean(c.result)) && combined.trim()) {
+              await resetColabKernel(
+                currentItem.question.datasetFileName,
+                currentItem.question.datasetContent
+              );
+              const executedCells: ColabNotebookCell[] = [];
+              for (const cell of cells) {
+                const res = await runColabCell(
+                  cell.code,
+                  currentItem.question.datasetFileName,
+                  currentItem.question.datasetContent
+                );
+                executedCells.push({ ...cell, result: res });
+                if (res.exitCode !== 0) break;
+              }
+              if (executedCells.length < cells.length) {
+                executedCells.push(...cells.slice(executedCells.length));
+              }
+              cells = executedCells;
+              dsCellsRef.current = executedCells;
+            }
+
+            if (allTests.length > 0) {
+              results = await runDataScienceTestCases(
+                combined,
+                allTests,
+                currentItem.question.datasetFileName,
+                currentItem.question.datasetContent
+              );
+            }
+          } catch {
+            // preserve existing cells/results if runtime fails
+          } finally {
+            setGradingCode(false);
+          }
+        }
+
+        record = buildRecordForItem(currentItem, null, timedOut, undefined, {
+          language: 'python',
+          code: combined,
+          results,
+          dsCells: cells,
+        });
+      } else if (currentItem.question.type === 'coding') {
         const lang = activeCodingLangRef.current;
         const allTests = currentItem.question.testCases ?? [];
         let results = codingResultsRef.current ?? [];
@@ -551,13 +727,20 @@ export function ActiveExamPage() {
 
     const activeSectionId = currentItem.section.id;
     const newRecords: QuestionAnswerRecord[] = [
-      currentItem.question.type === 'coding'
+      currentItem.question.type === 'datascience'
         ? buildRecordForItem(currentItem, null, true, undefined, {
-            language: activeCodingLangRef.current,
-            code: codeValueRef.current,
+            language: 'python',
+            code: combineColabCells(dsCellsRef.current),
             results: codingResultsRef.current ?? [],
+            dsCells: dsCellsRef.current,
           })
-        : buildRecordForItem(currentItem, selectedIndexRef.current, true),
+        : currentItem.question.type === 'coding'
+          ? buildRecordForItem(currentItem, null, true, undefined, {
+              language: activeCodingLangRef.current,
+              code: codeValueRef.current,
+              results: codingResultsRef.current ?? [],
+            })
+          : buildRecordForItem(currentItem, selectedIndexRef.current, true),
     ];
 
     let nextSectionFirstIdx = -1;
@@ -625,7 +808,9 @@ export function ActiveExamPage() {
   const currentItem = paperItems[currentIndex];
   const activeSectionId = currentItem?.section.id ?? '';
   const hasSectionTimer = currentItem?.section.sectionTimeLimitSeconds !== null;
+  const isDataScienceQuestion = currentItem?.question.type === 'datascience';
   const isCodingQuestion = currentItem?.question.type === 'coding';
+  const isWideWorkspace = isCodingQuestion || isDataScienceQuestion;
 
   useEffect(() => {
     if (
@@ -684,9 +869,9 @@ export function ActiveExamPage() {
     pendingRetryPayload,
   ]);
 
-  // MCQ keyboard selection shortcuts (disabled for coding questions so typing works naturally)
+  // MCQ keyboard selection shortcuts (disabled for coding & Data Science Colab questions)
   useEffect(() => {
-    if (!isLockdownActive || !currentItem || currentItem.question.type === 'coding') {
+    if (!isLockdownActive || !currentItem || isWideWorkspace) {
       return;
     }
 
@@ -795,7 +980,7 @@ export function ActiveExamPage() {
       <header className="border-b border-slate-200 bg-white/95 backdrop-blur-sm">
         <div
           className={`mx-auto flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 ${
-            isCodingQuestion ? 'max-w-7xl' : 'max-w-4xl'
+            isWideWorkspace ? 'max-w-7xl' : 'max-w-4xl'
           }`}
         >
           <div className="min-w-0 space-y-1">
@@ -874,14 +1059,49 @@ export function ActiveExamPage() {
         )}
       </AnimatePresence>
 
-      {/* Main Stage (Expands cleanly for Split-Screen Coding IDE) */}
+      {/* Main Stage (Expands cleanly for Split-Screen Coding IDE & Colab Notebook) */}
       <main
         className={`mx-auto flex w-full flex-1 flex-col justify-center px-4 py-6 sm:px-6 ${
-          isCodingQuestion ? 'max-w-7xl' : 'max-w-3xl'
+          isWideWorkspace ? 'max-w-7xl' : 'max-w-3xl'
         }`}
       >
         <AnimatePresence mode="wait">
-          {isCodingQuestion ? (
+          {isDataScienceQuestion ? (
+            <Suspense
+              key={`suspense-ds-${currentItem.question.id}`}
+              fallback={
+                <div className="flex h-80 items-center justify-center rounded-2xl border border-slate-200 bg-white text-sm text-slate-500">
+                  Loading Google Colab Data Science environment...
+                </div>
+              }
+            >
+              <DataScienceColabCard
+                key={currentItem.question.id}
+                question={currentItem.question}
+                questionNumber={currentIndex + 1}
+                cells={dsCells}
+                onCellsChange={(nextCells) => {
+                  setDsCells(nextCells);
+                  dsCellsRef.current = nextCells;
+                }}
+                onResetNotebook={() => {
+                  const fresh = buildDefaultColabCells(
+                    currentItem.question.datasetFileName,
+                    currentItem.question.starterCode
+                  );
+                  setDsCells(fresh);
+                  dsCellsRef.current = fresh;
+                  setCodingResults(null);
+                  codingResultsRef.current = null;
+                }}
+                testResults={codingResults}
+                onTestResultsChange={(res) => {
+                  setCodingResults(res);
+                  codingResultsRef.current = res;
+                }}
+              />
+            </Suspense>
+          ) : isCodingQuestion ? (
             <Suspense
               key={`suspense-${currentItem.question.id}`}
               fallback={
@@ -932,8 +1152,8 @@ export function ActiveExamPage() {
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-slate-500">
             Candidate: <strong className="text-slate-700">{session.candidateName}</strong> •{' '}
-            {isCodingQuestion ? (
-              'Test your code before submitting • Forward-only navigation'
+            {isWideWorkspace ? (
+              'Run & verify your cells before submitting • Forward-only navigation'
             ) : (
               <>
                 Keys{' '}
@@ -969,7 +1189,11 @@ export function ActiveExamPage() {
             ) : (
               <>
                 <span>
-                  {isCodingQuestion ? 'Submit Code & Next Question' : 'Lock & Next Question'}
+                  {isDataScienceQuestion
+                    ? 'Submit Notebook & Next Question'
+                    : isCodingQuestion
+                      ? 'Submit Code & Next Question'
+                      : 'Lock & Next Question'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </>

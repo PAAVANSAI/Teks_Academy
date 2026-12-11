@@ -584,3 +584,99 @@ export function createSampleCodingSubjectPaper(
     })),
   };
 }
+
+export const SAMPLE_DIRTY_DATASET_CSV = `OrderID,CustomerName,Region,Category,Units,UnitPrice,DiscountPct
+1001,Ananya Sharma,south,Electronics,2,15000,10
+1002,Rahul Verma,North,Furniture,1,12000,5
+1003,Priya Nair,  SOUTH ,Electronics,3,15000,
+1004,Karthik Rao,West,Office Supplies,5,800,0
+1004,Karthik Rao,West,Office Supplies,5,800,0
+1005,Sneha Reddy,east,Furniture,,12000,15
+1006,Vikram Joshi,North,Electronics,1,,5
+1007,Meera Iyer,South,Office Supplies,10,800,10
+1008,Arjun Patel,WEST,Furniture,2,12000,
+1009,Divya Menon,East,Electronics,2,15000,10
+1009,Divya Menon,East,Electronics,2,15000,10
+1010,Rohan Das,north,Office Supplies,4,800,5`;
+
+export const SAMPLE_DATASCIENCE_SECTIONS: ExamSection[] = [
+  {
+    id: 'sec-ds-colab',
+    title: 'Section 1: Data Cleaning & EDA (Colab Notebook)',
+    description:
+      'Use pandas, numpy, matplotlib, and seaborn to clean the uploaded CSV dataset and create visual insights.',
+    sectionTimeLimitSeconds: null,
+    defaultQuestionTimeSeconds: 600,
+    questionCountLimit: null,
+  },
+];
+
+export const SAMPLE_DATASCIENCE_QUESTIONS: ExamQuestion[] = [
+  {
+    id: 'ds-lab-cleaning-1',
+    sectionId: 'sec-ds-colab',
+    type: 'datascience',
+    category: 'Data Cleaning (pandas & numpy)',
+    timeLimitSeconds: 600,
+    datasetFileName: 'sales_dirty.csv',
+    datasetContent: SAMPLE_DIRTY_DATASET_CSV,
+    question:
+      'Load "sales_dirty.csv" in pandas and perform the following cleaning steps:\n1. Remove exact duplicate rows based on all columns.\n2. Standardize "Region" text (strip spaces and convert to Title Case).\n3. Fill missing "DiscountPct" values with 0, and fill missing numeric "Units" and "UnitPrice" values with their column medians using numpy/pandas.\n4. Compute "NetAmount = Units * UnitPrice * (1 - DiscountPct / 100)".\n5. Print the cleaned row count as "Rows: <count>" and total NetAmount rounded to 2 decimals as "Total: <amount>".',
+    starterCode: `# Clean sales_dirty.csv using pandas & numpy\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\n\n# Fill missing values and compute NetAmount\n`,
+    solutionCode: `import numpy as np\nimport pandas as pd\n\ndf = pd.read_csv("sales_dirty.csv")\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\ndf_clean["DiscountPct"] = df_clean["DiscountPct"].fillna(0)\ndf_clean["Units"] = df_clean["Units"].fillna(df_clean["Units"].median())\ndf_clean["UnitPrice"] = df_clean["UnitPrice"].fillna(df_clean["UnitPrice"].median())\ndf_clean["NetAmount"] = df_clean["Units"] * df_clean["UnitPrice"] * (1 - df_clean["DiscountPct"] / 100.0)\nprint(f"Rows: {len(df_clean)}")\nprint(f"Total: {df_clean['NetAmount'].sum():.2f}")`,
+    options: [],
+    correctIndex: 0,
+    testCases: [
+      {
+        id: 'tc-ds-clean-1',
+        input: '',
+        expectedOutput: 'Rows: 10\nTotal: 215200.00',
+        isHidden: false,
+      },
+    ],
+  },
+  {
+    id: 'ds-lab-eda-2',
+    sectionId: 'sec-ds-colab',
+    type: 'datascience',
+    category: 'Data Analysis & Visualization (matplotlib & seaborn)',
+    timeLimitSeconds: 600,
+    datasetFileName: 'sales_dirty.csv',
+    datasetContent: SAMPLE_DIRTY_DATASET_CSV,
+    question:
+      'Using "sales_dirty.csv", clean duplicate rows & missing values, group NetAmount by Region, display the summary DataFrame, and plot a Seaborn bar chart (or Matplotlib plot) comparing total sales across regions.',
+    starterCode: `# 1. Clean duplicates and missing values\ndf_clean = df.drop_duplicates().copy()\ndf_clean["Region"] = df_clean["Region"].astype(str).str.strip().str.title()\ndf_clean["DiscountPct"] = df_clean["DiscountPct"].fillna(0)\ndf_clean["Units"] = df_clean["Units"].fillna(df_clean["Units"].median())\ndf_clean["UnitPrice"] = df_clean["UnitPrice"].fillna(df_clean["UnitPrice"].median())\ndf_clean["NetAmount"] = df_clean["Units"] * df_clean["UnitPrice"] * (1 - df_clean["DiscountPct"] / 100.0)\n\n# 2. Group by Region and visualize with seaborn + matplotlib\nsummary = df_clean.groupby("Region", as_index=False)["NetAmount"].sum()\nplt.figure(figsize=(7, 4))\nsns.barplot(data=summary, x="Region", y="NetAmount")\nplt.title("Net Sales by Region")\nplt.tight_layout()\nplt.show()\nsummary`,
+    solutionCode: `import pandas as pd\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\ndf = pd.read_csv("sales_dirty.csv").drop_duplicates().copy()\ndf["Region"] = df["Region"].astype(str).str.strip().str.title()\ndf["DiscountPct"] = df["DiscountPct"].fillna(0)\ndf["Units"] = df["Units"].fillna(df["Units"].median())\ndf["UnitPrice"] = df["UnitPrice"].fillna(df["UnitPrice"].median())\ndf["NetAmount"] = df["Units"] * df["UnitPrice"] * (1 - df["DiscountPct"] / 100.0)\nsummary = df.groupby("Region", as_index=False)["NetAmount"].sum()\nplt.figure(figsize=(7, 4))\nsns.barplot(data=summary, x="Region", y="NetAmount")\nplt.title("Net Sales by Region")\nplt.tight_layout()\nplt.show()`,
+    options: [],
+    correctIndex: 0,
+    testCases: [],
+  },
+];
+
+export function createSampleDataScienceSubjectPaper(
+  examId: string,
+  facultyName = 'Data Science Faculty',
+  facultyEmail = 'datascience@teksacademy.com'
+): SubjectPaper {
+  return {
+    id: `subj-ds-colab-${Date.now().toString(36)}`,
+    examId,
+    subjectName: 'Data Science (Colab Lab)',
+    description:
+      'Hands-on Data Cleaning, Analysis, and Visualization lab powered by pandas, numpy, matplotlib, and seaborn.',
+    facultyName,
+    facultyEmail: facultyEmail.trim().toLowerCase(),
+    defaultQuestionTimeSeconds: 600,
+    maxQuestionsToServe: null,
+    shuffleQuestions: false,
+    maxAttemptsPerStudent: null,
+    paperStatus: 'live',
+    isActive: true,
+    createdAt: Date.now(),
+    sections: SAMPLE_DATASCIENCE_SECTIONS.map((s) => ({ ...s })),
+    questions: SAMPLE_DATASCIENCE_QUESTIONS.map((q) => ({
+      ...q,
+      testCases: q.testCases?.map((tc) => ({ ...tc })),
+    })),
+  };
+}

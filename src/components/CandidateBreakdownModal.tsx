@@ -185,7 +185,66 @@ export function CandidateBreakdownModal({
                   {ans.questionText}
                 </p>
 
-                {ans.questionType === 'coding' ? (
+                {ans.questionType === 'datascience' ? (
+                  <div className="mt-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
+                          Colab Notebook (Python DS)
+                        </span>
+                        {ans.datasetFileName && (
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                            Dataset: {ans.datasetFileName}
+                          </span>
+                        )}
+                      </div>
+                      {(ans.totalTests ?? 0) > 0 && (
+                        <span className="font-mono font-semibold text-slate-700">
+                          Checks Passed: {ans.passedTests ?? 0} / {ans.totalTests ?? 0}
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Submitted Notebook Code
+                      </p>
+                      <pre className="max-h-56 overflow-auto rounded-xl bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                        {ans.submittedCode || '# No notebook code submitted'}
+                      </pre>
+                    </div>
+                    {ans.dsOutputText && (
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Captured Cell Outputs
+                        </p>
+                        <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] text-slate-800">
+                          {ans.dsOutputText}
+                        </pre>
+                      </div>
+                    )}
+                    {ans.dsCharts && ans.dsCharts.length > 0 && (
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Generated Matplotlib / Seaborn Plots ({ans.dsCharts.length})
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          {ans.dsCharts.map((chart, cIdx) => (
+                            <div
+                              key={cIdx}
+                              className="overflow-hidden rounded-xl border border-slate-200 bg-white p-2"
+                            >
+                              <img
+                                src={chart}
+                                alt={`Plot ${cIdx + 1}`}
+                                className="mx-auto max-h-56 w-auto object-contain"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : ans.questionType === 'coding' ? (
                   <div className="mt-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">

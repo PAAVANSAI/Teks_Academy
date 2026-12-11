@@ -15,6 +15,8 @@ import {
   ArrowDown,
   Shuffle,
   Code2,
+  BarChart3,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   CodingLanguage,
@@ -24,13 +26,18 @@ import {
   ExamQuestion,
   ExamSection,
   PaperStatus,
+  QuestionType,
   SubjectPaper,
 } from '../types/exam';
 import {
   DEFAULT_QUESTION_TIME_SECONDS,
   SAMPLE_CODING_QUESTIONS,
   SAMPLE_CODING_SECTIONS,
+  SAMPLE_DATASCIENCE_QUESTIONS,
+  SAMPLE_DATASCIENCE_SECTIONS,
+  SAMPLE_DIRTY_DATASET_CSV,
 } from '../data/sampleExams';
+import { inspectDatasetContent } from '../utils/datasetPreview';
 import { slugifyExamId } from '../utils/formatters';
 import { normalizeSubjectPaper } from '../utils/examPaper';
 import { DEFAULT_STARTER_CODE } from '../utils/codeRunner';
@@ -102,6 +109,24 @@ function createEmptyCodingQuestion(
     ],
     timeLimitSeconds: 180,
     category: 'Coding Problem',
+  };
+}
+
+function createEmptyDataScienceQuestion(sectionId: string): ExamQuestion {
+  return {
+    id: `ds_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    sectionId,
+    type: 'datascience',
+    question: '',
+    options: [],
+    correctIndex: 0,
+    datasetFileName: 'dataset.csv',
+    datasetContent: '',
+    starterCode: `# Clean and analyze the mounted dataset below\ndf_clean = df.dropna().copy()\n`,
+    solutionCode: '',
+    testCases: [],
+    timeLimitSeconds: 600,
+    category: 'Data Cleaning & EDA',
   };
 }
 
@@ -283,6 +308,81 @@ export function SubjectManagerModal({
     ]);
   };
 
+  const handleAddDataScienceQuestion = () => {
+    const targetSecId =
+      sectionFilter !== 'all'
+        ? sectionFilter
+        : sections[0]?.id ?? initialDefaultSec.id;
+    setQuestions((prev) => [...prev, createEmptyDataScienceQuestion(targetSecId)]);
+  };
+
+  const handleLoadSampleDataScienceLab = () => {
+    const existingIds = new Set(sections.map((s) => s.id));
+    const mergedSections = [...sections];
+    const secMap = new Map<string, string>();
+
+    for (const sampleSec of SAMPLE_DATASCIENCE_SECTIONS) {
+      if (existingIds.has(sampleSec.id)) {
+        secMap.set(sampleSec.id, sampleSec.id);
+      } else {
+        const newId = `sec_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        mergedSections.push({ ...sampleSec, id: newId });
+        secMap.set(sampleSec.id, newId);
+      }
+    }
+
+    const clonedQuestions: ExamQuestion[] = SAMPLE_DATASCIENCE_QUESTIONS.map((q) => ({
+      ...q,
+      id: `ds_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      sectionId: secMap.get(q.sectionId) ?? mergedSections[0].id,
+      testCases: q.testCases?.map((tc) => ({
+        ...tc,
+        id: `tc_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      })),
+    }));
+
+    setSections(mergedSections);
+    setQuestions((prev) => {
+      const isOnlyStarterBlank =
+        prev.length === 1 &&
+        !prev[0].question.trim() &&
+        prev[0].options.every((o) => !o.trim());
+      return isOnlyStarterBlank ? clonedQuestions : [...prev, ...clonedQuestions];
+    });
+    setUploadNotice(
+      'Added 2 Data Science Colab Notebook tasks (Data Cleaning + Visualization) with "sales_dirty.csv".'
+    );
+  };
+
+  const handleDatasetFileUpload = async (
+    qId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    setError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      if (content.length > 450_000) {
+        setError(
+          `Dataset "${file.name}" is too large (${Math.round(
+            content.length / 1024
+          )} KB). Keep datasets under 450 KB so the exam loads quickly for students.`
+        );
+        return;
+      }
+      handleQuestionChange(qId, {
+        datasetFileName: file.name,
+        datasetContent: content,
+      });
+      setUploadNotice(`Attached dataset "${file.name}" (${Math.round(content.length / 1024) || 1} KB).`);
+    } catch {
+      setError(`Could not read dataset file "${file.name}".`);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleLoadSampleCodingTests = () => {
     const existingIds = new Set(sections.map((s) => s.id));
     const mergedSections = [...sections];
@@ -362,7 +462,9 @@ export function SubjectManagerModal({
       prev.map((q) => {
         if (q.id !== qId) return q;
         const remaining = (q.testCases ?? []).filter((tc) => tc.id !== tcId);
-        return remaining.length > 0 ? { ...q, testCases: remaining } : q;
+        return q.type === 'datascience' || remaining.length > 0
+          ? { ...q, testCases: remaining }
+          : q;
       })
     );
   };
@@ -493,6 +595,22 @@ export function SubjectManagerModal({
           setActiveTab('questions');
           return;
         }
+      } else if (q.type === 'datascience') {
+        if (!q.datasetContent?.trim()) {
+          setError(
+            `Data Science Question ${i + 1} needs an uploaded or pasted CSV/JSON dataset.`
+          );
+          setActiveTab('questions');
+          return;
+        }
+        const cases = q.testCases ?? [];
+        if (cases.some((tc) => !tc.expectedOutput.trim())) {
+          setError(
+            `Data Science Question ${i + 1} has an empty Expected Output check—fill it or remove that check.`
+          );
+          setActiveTab('questions');
+          return;
+        }
       } else if (q.options.some((opt) => !opt.trim())) {
         setError(`All options in Question ${i + 1} must be filled in.`);
         setActiveTab('questions');
@@ -545,15 +663,25 @@ export function SubjectManagerModal({
               ? Math.round(s.questionCountLimit)
               : null,
         })),
-        questions: questions.map((q) => ({
-          ...q,
-          type: q.type === 'coding' ? 'coding' : 'mcq',
-          question: q.question.trim(),
-          category: q.category?.trim() || subjectName.trim(),
-          options: q.type === 'coding' ? [] : q.options.map((o) => o.trim()),
-          testCases: q.type === 'coding' ? q.testCases ?? [] : [],
-          timeLimitSeconds: Math.max(5, Number(q.timeLimitSeconds) || defaultTime),
-        })),
+        questions: questions.map((q) => {
+          const normalizedType: QuestionType =
+            q.type === 'datascience'
+              ? 'datascience'
+              : q.type === 'coding'
+                ? 'coding'
+                : 'mcq';
+          const isCodeOrDs =
+            normalizedType === 'coding' || normalizedType === 'datascience';
+          return {
+            ...q,
+            type: normalizedType,
+            question: q.question.trim(),
+            category: q.category?.trim() || subjectName.trim(),
+            options: isCodeOrDs ? [] : q.options.map((o) => o.trim()),
+            testCases: isCodeOrDs ? q.testCases ?? [] : [],
+            timeLimitSeconds: Math.max(5, Number(q.timeLimitSeconds) || defaultTime),
+          };
+        }),
       };
 
       await onSave(payload);
@@ -1152,10 +1280,25 @@ export function SubjectManagerModal({
                     </button>
                     <button
                       type="button"
+                      onClick={handleAddDataScienceQuestion}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      Add Data Science (Colab)
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleLoadSampleCodingTests}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                     >
                       Load Sample Python + Java Tests
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadSampleDataScienceLab}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                    >
+                      Load Sample Data Science Lab
                     </button>
                   </div>
                 </div>
@@ -1172,9 +1315,9 @@ export function SubjectManagerModal({
                             Q{idx + 1}
                           </span>
                           <select
-                            value={q.type === 'coding' ? 'coding' : 'mcq'}
+                            value={q.type ?? 'mcq'}
                             onChange={(e) => {
-                              const nextType = e.target.value as 'mcq' | 'coding';
+                              const nextType = e.target.value as QuestionType;
                               if (nextType === 'coding') {
                                 const langSetting: CodingLanguageSetting =
                                   q.language ?? 'both';
@@ -1202,6 +1345,17 @@ export function SubjectManagerModal({
                                         ],
                                   timeLimitSeconds: Math.max(q.timeLimitSeconds, 180),
                                 });
+                              } else if (nextType === 'datascience') {
+                                handleQuestionChange(q.id, {
+                                  type: 'datascience',
+                                  datasetFileName: q.datasetFileName || 'dataset.csv',
+                                  datasetContent: q.datasetContent || '',
+                                  starterCode:
+                                    q.starterCode ||
+                                    '# Clean and analyze the mounted dataset below\ndf_clean = df.dropna().copy()\n',
+                                  testCases: q.testCases ?? [],
+                                  timeLimitSeconds: Math.max(q.timeLimitSeconds, 600),
+                                });
                               } else {
                                 handleQuestionChange(q.id, {
                                   type: 'mcq',
@@ -1216,6 +1370,7 @@ export function SubjectManagerModal({
                           >
                             <option value="mcq">MCQ</option>
                             <option value="coding">Coding</option>
+                            <option value="datascience">Data Science (Colab)</option>
                           </select>
                           <select
                             value={q.sectionId}
@@ -1247,7 +1402,7 @@ export function SubjectManagerModal({
                             <input
                               type="number"
                               min={5}
-                              max={600}
+                              max={3600}
                               value={q.timeLimitSeconds}
                               onChange={(e) =>
                                 handleQuestionChange(q.id, {
@@ -1280,7 +1435,203 @@ export function SubjectManagerModal({
                         className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
                       />
 
-                      {q.type === 'coding' ? (
+                      {q.type === 'datascience' ? (
+                        (() => {
+                          const preview = inspectDatasetContent(
+                            q.datasetContent ?? '',
+                            q.datasetFileName ?? 'dataset.csv',
+                            3
+                          );
+                          return (
+                            <div className="space-y-3 rounded-xl border border-indigo-200 bg-white p-3.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <FileSpreadsheet className="h-4 w-4 text-indigo-600" />
+                                  <span className="text-xs font-bold text-slate-800">
+                                    Faculty Dataset (pandas • numpy • matplotlib • seaborn)
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleQuestionChange(q.id, {
+                                        datasetFileName: 'sales_dirty.csv',
+                                        datasetContent: SAMPLE_DIRTY_DATASET_CSV,
+                                      })
+                                    }
+                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                                  >
+                                    Load Sample Dirty CSV
+                                  </button>
+
+                                  <input
+                                    type="file"
+                                    accept=".csv,.tsv,.json,.txt"
+                                    id={`ds-upload-${q.id}`}
+                                    onChange={(e) => void handleDatasetFileUpload(q.id, e)}
+                                    className="hidden"
+                                  />
+                                  <label
+                                    htmlFor={`ds-upload-${q.id}`}
+                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                                  >
+                                    <Upload className="h-3 w-3" />
+                                    Upload CSV / JSON
+                                  </label>
+                                </div>
+                              </div>
+
+                              <div className="grid gap-3 sm:grid-cols-3">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600">
+                                    Dataset Filename (used in pd.read_csv)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={q.datasetFileName ?? 'dataset.csv'}
+                                    onChange={(e) =>
+                                      handleQuestionChange(q.id, {
+                                        datasetFileName: e.target.value,
+                                      })
+                                    }
+                                    placeholder="e.g. sales_dirty.csv"
+                                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                                  />
+                                </div>
+
+                                <div className="sm:col-span-2 flex items-end">
+                                  {q.datasetContent?.trim() ? (
+                                    <div className="w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-900">
+                                      Mounted: <strong className="font-mono">{q.datasetFileName || 'dataset.csv'}</strong> •{' '}
+                                      {preview.totalRows} rows × {preview.totalCols} cols ({preview.missingCells} missing, {preview.duplicateRows} duplicates)
+                                    </div>
+                                  ) : (
+                                    <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800">
+                                      Upload a CSV/JSON file or paste raw CSV data below.
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600">
+                                  Dataset Raw CSV / JSON Content
+                                </label>
+                                <textarea
+                                  rows={4}
+                                  value={q.datasetContent ?? ''}
+                                  onChange={(e) =>
+                                    handleQuestionChange(q.id, {
+                                      datasetContent: e.target.value,
+                                    })
+                                  }
+                                  placeholder="OrderID,Name,Region,Sales&#10;1,Ananya,South,15000&#10;..."
+                                  className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] text-slate-900"
+                                />
+                              </div>
+
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600">
+                                    Starter Notebook Cell 2 Code (Optional)
+                                  </label>
+                                  <textarea
+                                    rows={4}
+                                    value={q.starterCode ?? ''}
+                                    onChange={(e) =>
+                                      handleQuestionChange(q.id, {
+                                        starterCode: e.target.value,
+                                      })
+                                    }
+                                    placeholder="# Students automatically get pd, np, plt, sns & df loaded in Cell 1..."
+                                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-900 p-2.5 font-mono text-xs text-slate-100"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600">
+                                    Reference Solution (for PDF Answer Key)
+                                  </label>
+                                  <textarea
+                                    rows={4}
+                                    value={q.solutionCode ?? ''}
+                                    onChange={(e) =>
+                                      handleQuestionChange(q.id, {
+                                        solutionCode: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Paste clean pandas/matplotlib/seaborn solution..."
+                                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-900 p-2.5 font-mono text-xs text-emerald-200"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-bold text-slate-700">
+                                    Optional Output Auto-Checks ({(q.testCases ?? []).length}) — leave 0 for EDA/Plot Review
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddTestCase(q.id)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                    Add Output Check
+                                  </button>
+                                </div>
+
+                                {(q.testCases ?? []).map((tc, tcIdx) => (
+                                  <div
+                                    key={tc.id}
+                                    className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-12"
+                                  >
+                                    <div className="sm:col-span-10">
+                                      <span className="text-[10px] font-semibold uppercase text-slate-500">
+                                        Check #{tcIdx + 1} Expected stdout *
+                                      </span>
+                                      <textarea
+                                        rows={2}
+                                        value={tc.expectedOutput}
+                                        onChange={(e) =>
+                                          handleUpdateTestCase(q.id, tc.id, {
+                                            expectedOutput: e.target.value,
+                                          })
+                                        }
+                                        placeholder="e.g. Rows: 10&#10;Total: 215200.00"
+                                        className="mt-0.5 w-full rounded border border-slate-200 bg-white p-1.5 font-mono text-[11px] text-slate-900"
+                                      />
+                                    </div>
+                                    <div className="flex flex-col items-end justify-between sm:col-span-2">
+                                      <label className="flex items-center gap-1 text-[11px] font-medium text-slate-700">
+                                        <input
+                                          type="checkbox"
+                                          checked={tc.isHidden}
+                                          onChange={(e) =>
+                                            handleUpdateTestCase(q.id, tc.id, {
+                                              isHidden: e.target.checked,
+                                            })
+                                          }
+                                          className="accent-slate-900"
+                                        />
+                                        Hidden
+                                      </label>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveTestCase(q.id, tc.id)}
+                                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()
+                      ) : q.type === 'coding' ? (
                         <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">

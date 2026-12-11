@@ -26,6 +26,7 @@ import {
   Clock3,
   Code2,
   ArrowUpDown,
+  BarChart3,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { MetricCard } from '../components/MetricCard';
@@ -82,7 +83,10 @@ import {
   normalizeExamDefinition,
   normalizeSubjectPaper,
 } from '../utils/examPaper';
-import { createSampleCodingSubjectPaper } from '../data/sampleExams';
+import {
+  createSampleCodingSubjectPaper,
+  createSampleDataScienceSubjectPaper,
+} from '../data/sampleExams';
 import { formatTimestamp, slugifyExamId } from '../utils/formatters';
 import {
   exportAllAttemptsExcel,
@@ -438,6 +442,24 @@ export function AdminDashboardPage() {
       await saveSubjectPaper(codingSubject);
       showNotice(
         `Added live "Java & Python Compiler Test Lab" (4 questions) to "${targetExam.title}"!`
+      );
+      setActiveTab('subjects');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleAddSampleDataScienceToExam = async (targetExam: ExamDefinition) => {
+    setSeeding(true);
+    try {
+      const dsSubject = createSampleDataScienceSubjectPaper(
+        targetExam.id,
+        adminUser?.displayName || 'Data Science Faculty',
+        adminUser?.email || PRIMARY_SUPER_ADMIN_EMAIL
+      );
+      await saveSubjectPaper(dsSubject);
+      showNotice(
+        `Added live "Data Science (Colab Lab)" with "sales_dirty.csv" to "${targetExam.title}"!`
       );
       setActiveTab('subjects');
     } finally {
@@ -1562,6 +1584,15 @@ export function AdminDashboardPage() {
                     >
                       <Code2 className="h-3.5 w-3.5" />
                       + Add Python &amp; Java Tests
+                    </button>
+                    <button
+                      type="button"
+                      disabled={seeding}
+                      onClick={() => void handleAddSampleDataScienceToExam(exam)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      + Add Data Science Colab Lab
                     </button>
                     <button
                       type="button"

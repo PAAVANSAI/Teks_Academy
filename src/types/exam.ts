@@ -4,7 +4,25 @@ export type AdminRole = 'super_admin' | 'faculty';
 
 export type PaperStatus = 'draft' | 'submitted' | 'live';
 
-export type QuestionType = 'mcq' | 'coding';
+export type QuestionType = 'mcq' | 'coding' | 'datascience';
+
+export interface DataFramePreview {
+  columns: string[];
+  rows: string[][];
+  totalRows: number;
+  totalCols: number;
+  truncated?: boolean;
+}
+
+export interface ColabCellResult {
+  stdout: string;
+  stderr: string;
+  resultText: string;
+  dataframe: DataFramePreview | null;
+  charts: string[];
+  executionTimeMs: number;
+  exitCode: number;
+}
 
 export type CodingLanguage = 'python' | 'java';
 
@@ -54,6 +72,8 @@ export interface ExamQuestion {
   defaultLanguage?: CodingLanguage;
   starterCode?: string;
   solutionCode?: string;
+  datasetFileName?: string;
+  datasetContent?: string;
   testCases?: CodingTestCase[];
   timeLimitSeconds: number; // default 60s
   category?: string;
@@ -122,6 +142,9 @@ export interface QuestionAnswerRecord {
   codingLanguage?: CodingLanguage;
   submittedCode?: string;
   solutionCode?: string;
+  datasetFileName?: string;
+  dsOutputText?: string;
+  dsCharts?: string[];
   passedTests?: number;
   totalTests?: number;
   testResults?: TestCaseResult[];

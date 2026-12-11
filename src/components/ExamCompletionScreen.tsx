@@ -321,9 +321,11 @@ export function ExamCompletionScreen({
             <div className="mt-5 space-y-4">
               {attempt.answers.map((ans, idx) => {
                 const isCoding = ans.questionType === 'coding';
-                const unanswered = isCoding
-                  ? !ans.submittedCode?.trim()
-                  : ans.selectedIndex === null;
+                const isDataScience = ans.questionType === 'datascience';
+                const unanswered =
+                  isCoding || isDataScience
+                    ? !ans.submittedCode?.trim()
+                    : ans.selectedIndex === null;
                 return (
                   <div
                     key={`${ans.questionId}-${idx}`}
@@ -366,7 +368,61 @@ export function ExamCompletionScreen({
                       {ans.questionText}
                     </p>
 
-                    {isCoding ? (
+                    {isDataScience ? (
+                      <div className="mt-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
+                              Colab Notebook (pandas • numpy • matplotlib • seaborn)
+                            </span>
+                            {ans.datasetFileName && (
+                              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                                {ans.datasetFileName}
+                              </span>
+                            )}
+                          </div>
+                          {(ans.totalTests ?? 0) > 0 && (
+                            <span className="font-mono font-semibold text-slate-700">
+                              Passed {ans.passedTests ?? 0} / {ans.totalTests ?? 0} checks
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            Your Notebook Code
+                          </span>
+                          <pre className="mt-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[11px] text-slate-100">
+                            {ans.submittedCode || '# No notebook code submitted'}
+                          </pre>
+                        </div>
+                        {ans.dsCharts && ans.dsCharts.length > 0 && (
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {ans.dsCharts.map((chart, cIdx) => (
+                              <div
+                                key={cIdx}
+                                className="overflow-hidden rounded-lg border border-slate-200 bg-white p-2"
+                              >
+                                <img
+                                  src={chart}
+                                  alt={`Submitted Plot ${cIdx + 1}`}
+                                  className="mx-auto max-h-52 w-auto object-contain"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {ans.solutionCode && (
+                          <div>
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                              Official Answer Key Solution
+                            </span>
+                            <pre className="mt-1 overflow-x-auto rounded-lg border border-emerald-200 bg-emerald-50 p-3 font-mono text-[11px] text-emerald-950">
+                              {ans.solutionCode}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    ) : isCoding ? (
                       <div className="mt-3 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">

@@ -18,10 +18,14 @@ export const DEFAULT_STARTER_CODE: Record<CodingLanguage, string> = {
   java: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        // Write your solution here\n        \n    }\n}\n`,
 };
 
-interface PyodideInstance {
+export interface PyodideInstance {
   globals: {
     set: (key: string, value: unknown) => void;
     get: (key: string) => unknown;
+  };
+  loadPackage: (packages: string | string[]) => Promise<void>;
+  FS: {
+    writeFile: (path: string, data: string, options?: { encoding?: string }) => void;
   };
   runPythonAsync: (code: string) => Promise<unknown>;
 }
@@ -34,7 +38,7 @@ declare global {
 
 let pyodidePromise: Promise<PyodideInstance> | null = null;
 
-async function getPyodide(): Promise<PyodideInstance> {
+export async function getPyodide(): Promise<PyodideInstance> {
   if (pyodidePromise) return pyodidePromise;
 
   pyodidePromise = (async () => {

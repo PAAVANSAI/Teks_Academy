@@ -60,7 +60,12 @@ export function normalizeSectionsAndQuestions(
 
   const questions: ExamQuestion[] = (rawQuestions ?? []).map((q) => ({
     ...q,
-    type: q.type === 'coding' ? 'coding' : 'mcq',
+    type:
+      q.type === 'datascience'
+        ? 'datascience'
+        : q.type === 'coding'
+          ? 'coding'
+          : 'mcq',
     sectionId:
       q.sectionId && sectionIds.has(q.sectionId) ? q.sectionId : fallbackSectionId,
     timeLimitSeconds: Math.max(5, Number(q.timeLimitSeconds) || defaultSecTime),
