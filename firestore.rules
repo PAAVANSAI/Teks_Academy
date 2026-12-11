@@ -1,0 +1,86 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasRoleConfig() {
+      return exists(/databases/$(database)/documents/instituteConfig/roles);
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && hasRoleConfig()
+        && request.auth.token.email.lower() in
+          get(/databases/$(database)/documents/instituteConfig/roles).data.superAdminEmails;
+    }
+
+    // Institute Role Configuration:
+    // Authenticated users can read role assignments; only Super Admins can update them.
+    match /instituteConfig/roles {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && !hasRoleConfig();
+      allow update: if isSignedIn()
+        && request.auth.token.email.lower() in resource.data.superAdminEmails;
+    }
+
+    // Shared Institute Exams collection:
+    // Students can read active exams; only Super Admins can create/edit/delete shared exams
+    // (once instituteConfig/roles is initialized).
+    match /exams/{examId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn() && (!hasRoleConfig() || isSuperAdmin());
+    }
+
+    // Per-Faculty Subject Question Papers:
+    // Students can read active subject papers.
+    // Faculties can create/manage their own subject papers; Super Admins can manage any.
+    match /examSubjects/{subjectId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && (isSuperAdmin() || request.resource.data.facultyEmail.lower() == request.auth.token.email.lower());
+      allow update, delete: if isSignedIn()
+        && (isSuperAdmin() || resource.data.facultyEmail.lower() == request.auth.token.email.lower());
+    }
+
+    // Privacy-safe per-(examId, subjectId, student) attempt counter for enforcing maxAttemptsPerStudent.
+    match /attemptLocks/{lockId} {
+      allow get: if true;
+      allow list: if isSignedIn();
+      allow create, update: if request.resource.data.keys().hasAll(['examId', 'candidateKey', 'count', 'updatedAt'])
+        && request.resource.data.count is number
+        && request.resource.data.count >= 1;
+      allow delete: if isSignedIn();
+    }
+
+    // Exam attempts collection:
+    // Candidates can create valid attempts; reads/analytics are restricted to authenticated faculty & admins.
+    match /attempts/{attemptId} {
+      allow create: if request.resource.data.keys().hasAll([
+          'examId',
+          'examTitle',
+          'candidateName',
+          'candidateEmail',
+          'score',
+          'totalQuestions',
+          'percentage',
+          'totalTimeSeconds',
+          'status',
+          'submittedAt',
+          'answers'
+        ])
+        && request.resource.data.candidateName is string
+        && request.resource.data.candidateName.size() > 0
+        && request.resource.data.candidateEmail is string
+        && request.resource.data.candidateEmail.size() > 0
+        && request.resource.data.score is number
+        && request.resource.data.totalQuestions is number
+        && request.resource.data.status in ['Completed', 'Auto-Terminated'];
+
+      allow read, update, delete: if isSignedIn();
+    }
+  }
+}

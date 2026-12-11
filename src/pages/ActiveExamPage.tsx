@@ -1,0 +1,712 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowRight,
+  CheckCheck,
+  Layers,
+  RefreshCw,
+  Shield,
+  Timer,
+  WifiOff,
+} from 'lucide-react';
+import { ACTIVE_SESSION_STORAGE_KEY } from './ExamLobbyPage';
+import { QuestionCard } from '../components/QuestionCard';
+import { QuestionTimerBar } from '../components/QuestionTimerBar';
+import { ExamCompletionScreen } from '../components/ExamCompletionScreen';
+import { useExamLockdown } from '../hooks/useExamLockdown';
+import { fetchExamAndSubjectOnce, submitExamAttempt } from '../firebase/examService';
+import {
+  buildCandidatePaper,
+  buildCandidatePaperForSubject,
+  PaperItem,
+} from '../utils/examPaper';
+import { formatDurationMMSS } from '../utils/formatters';
+import {
+  ExamAttempt,
+  ExamDefinition,
+  QuestionAnswerRecord,
+  SubjectPaper,
+  SubmissionStatus,
+} from '../types/exam';
+
+interface CandidateSessionState {
+  examId: string;
+  subjectId?: string;
+  subjectName?: string;
+  facultyName?: string;
+  facultyEmail?: string;
+  candidateName: string;
+  candidateEmail: string;
+  candidateMetadata?: Record<string, string>;
+  startedAt: number;
+}
+
+export function ActiveExamPage() {
+  const { examId } = useParams<{ examId: string }>();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [session] = useState<CandidateSessionState | null>(() => {
+    const navState = location.state as CandidateSessionState | null;
+    if (navState?.candidateName && navState?.candidateEmail && navState?.examId) {
+      return navState;
+    }
+    try {
+      const raw = sessionStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as CandidateSessionState;
+      if (parsed.examId === examId) return parsed;
+      return null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [exam, setExam] = useState<ExamDefinition | null>(null);
+  const [subject, setSubject] = useState<SubjectPaper | null>(null);
+  const [paperItems, setPaperItems] = useState<PaperItem[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [timeLeft, setTimeLeft] = useState<number>(60);
+  const [sectionTimeLeft, setSectionTimeLeft] = useState<number | null>(null);
+  const [sectionBanner, setSectionBanner] = useState<string | null>(null);
+  const [completedAttempt, setCompletedAttempt] = useState<ExamAttempt | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [pendingRetryPayload, setPendingRetryPayload] = useState<Omit<
+    ExamAttempt,
+    'id'
+  > | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Refs prevent stale closures inside timer intervals and DOM lockdown listeners
+  const examRef = useRef<ExamDefinition | null>(null);
+  const paperRef = useRef<PaperItem[]>([]);
+  const currentIndexRef = useRef(0);
+  const selectedIndexRef = useRef<number | null>(null);
+  const questionDeadlineRef = useRef<number>(Date.now() + 60_000);
+  const sectionDeadlineRef = useRef<number | null>(null);
+  const timeLeftRef = useRef<number>(60);
+  const sectionTimeLeftRef = useRef<number | null>(null);
+  const answersRef = useRef<QuestionAnswerRecord[]>([]);
+  const examStartRef = useRef<number>(session?.startedAt ?? Date.now());
+  const questionStartRef = useRef<number>(Date.now());
+  const hasSubmittedRef = useRef(false);
+
+  examRef.current = exam;
+  paperRef.current = paperItems;
+  currentIndexRef.current = currentIndex;
+  selectedIndexRef.current = selectedIndex;
+
+  // Redirect if accessed directly without candidate registration
+  useEffect(() => {
+    if (!session) {
+      navigate(examId ? `/exam/${examId}` : '/', { replace: true });
+    }
+  }, [session, examId, navigate]);
+
+  const showSectionToast = useCallback((sectionTitle: string) => {
+    setSectionBanner(sectionTitle);
+    window.setTimeout(() => {
+      setSectionBanner((prev) => (prev === sectionTitle ? null : prev));
+    }, 2800);
+  }, []);
+
+  // Load exam + selected subject once (avoids 600+ concurrent onSnapshot listeners)
+  useEffect(() => {
+    if (!examId) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const { exam: foundExam, subject: foundSubject } =
+          await fetchExamAndSubjectOnce(examId, session?.subjectId);
+        if (cancelled) return;
+
+        if (!foundExam) {
+          setLoadError('This assessment could not be found or is no longer available.');
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+          return;
+        }
+
+        if (session?.subjectId && !foundSubject) {
+          setLoadError('The selected subject paper could not be loaded.');
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+          return;
+        }
+
+        const resolvedPaper = foundSubject
+          ? buildCandidatePaperForSubject(foundSubject)
+          : buildCandidatePaper(foundExam);
+
+        if (resolvedPaper.length === 0) {
+          setLoadError('This subject paper has no configured questions to serve.');
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+          return;
+        }
+
+        const firstQTime = resolvedPaper[0].question.timeLimitSeconds;
+        const firstSecTime = resolvedPaper[0].section.sectionTimeLimitSeconds;
+        const now = Date.now();
+
+        setExam(foundExam);
+        setSubject(foundSubject);
+        setPaperItems(resolvedPaper);
+        paperRef.current = resolvedPaper;
+        timeLeftRef.current = firstQTime;
+        sectionTimeLeftRef.current = firstSecTime;
+        questionDeadlineRef.current = now + firstQTime * 1000;
+        sectionDeadlineRef.current =
+          firstSecTime !== null ? now + firstSecTime * 1000 : null;
+        setTimeLeft(firstQTime);
+        setSectionTimeLeft(firstSecTime);
+        questionStartRef.current = now;
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error ? err.message : 'Unable to load assessment.'
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [examId, session?.subjectId]);
+
+  const buildRecordForItem = useCallback(
+    (
+      item: PaperItem,
+      chosen: number | null,
+      timedOut: boolean,
+      elapsedOverride?: number
+    ): QuestionAnswerRecord => {
+      const q = item.question;
+      const elapsed =
+        elapsedOverride !== undefined
+          ? elapsedOverride
+          : Math.min(
+              q.timeLimitSeconds,
+              Math.max(1, Math.round((Date.now() - questionStartRef.current) / 1000))
+            );
+
+      return {
+        questionId: q.id,
+        sectionId: item.section.id,
+        sectionTitle: item.section.title,
+        questionText: q.question,
+        options: q.options,
+        selectedIndex: chosen,
+        correctIndex: q.correctIndex,
+        isCorrect: chosen !== null && chosen === q.correctIndex,
+        timeSpentSeconds:
+          timedOut && elapsedOverride === undefined ? q.timeLimitSeconds : elapsed,
+        timeLimitSeconds: q.timeLimitSeconds,
+        timedOut,
+      };
+    },
+    []
+  );
+
+  const persistAttempt = useCallback(async (payload: Omit<ExamAttempt, 'id'>) => {
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const saved = await submitExamAttempt(payload);
+      setPendingRetryPayload(null);
+      setCompletedAttempt(saved);
+    } catch (err) {
+      setPendingRetryPayload(payload);
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Temporary connection issue while submitting. Your answers are safely saved locally—click Retry Submission.'
+      );
+    } finally {
+      setSubmitting(false);
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+  }, []);
+
+  const finalizeExam = useCallback(
+    async (status: SubmissionStatus, violationReason: string | null) => {
+      if (hasSubmittedRef.current || !examRef.current || !session) return;
+      hasSubmittedRef.current = true;
+
+      const activeExam = examRef.current;
+      const paper = paperRef.current;
+      const finalAnswers = [...answersRef.current];
+
+      if (
+        finalAnswers.length <= currentIndexRef.current &&
+        paper[currentIndexRef.current]
+      ) {
+        finalAnswers.push(
+          buildRecordForItem(
+            paper[currentIndexRef.current],
+            selectedIndexRef.current,
+            false
+          )
+        );
+      }
+
+      for (let i = finalAnswers.length; i < paper.length; i++) {
+        finalAnswers.push(buildRecordForItem(paper[i], null, false, 0));
+      }
+
+      const score = finalAnswers.filter((a) => a.isCorrect).length;
+      const totalQuestions = paper.length;
+      const percentage = Math.round((score / Math.max(1, totalQuestions)) * 100);
+      const totalTimeSeconds = Math.max(
+        1,
+        Math.round((Date.now() - examStartRef.current) / 1000)
+      );
+
+      sessionStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+
+      await persistAttempt({
+        examId: activeExam.id,
+        examTitle: activeExam.title,
+        subjectId: subject?.id ?? session.subjectId,
+        subjectName: subject?.subjectName ?? session.subjectName,
+        facultyName: subject?.facultyName ?? session.facultyName,
+        facultyEmail: subject?.facultyEmail ?? session.facultyEmail,
+        candidateName: session.candidateName,
+        candidateEmail: session.candidateEmail,
+        candidateMetadata: session.candidateMetadata ?? {},
+        score,
+        totalQuestions,
+        percentage,
+        totalTimeSeconds,
+        status,
+        violationReason,
+        submittedAt: Date.now(),
+        answers: finalAnswers,
+      });
+    },
+    [buildRecordForItem, persistAttempt, session]
+  );
+
+  const handleAdvanceQuestion = useCallback(
+    (timedOut: boolean) => {
+      const paper = paperRef.current;
+      if (!paper.length || hasSubmittedRef.current) return;
+
+      const idx = currentIndexRef.current;
+      const currentItem = paper[idx];
+      if (!currentItem) return;
+
+      const record = buildRecordForItem(
+        currentItem,
+        selectedIndexRef.current,
+        timedOut
+      );
+      answersRef.current = [...answersRef.current, record];
+
+      const nextIndex = idx + 1;
+      if (nextIndex >= paper.length) {
+        void finalizeExam('Completed', null);
+        return;
+      }
+
+      const nextItem = paper[nextIndex];
+      const enteringNewSection = nextItem.section.id !== currentItem.section.id;
+      const now = Date.now();
+      const nextQTime = nextItem.question.timeLimitSeconds;
+
+      setSelectedIndex(null);
+      selectedIndexRef.current = null;
+      setCurrentIndex(nextIndex);
+      currentIndexRef.current = nextIndex;
+      timeLeftRef.current = nextQTime;
+      questionDeadlineRef.current = now + nextQTime * 1000;
+      setTimeLeft(nextQTime);
+
+      if (enteringNewSection) {
+        const nextSecTime = nextItem.section.sectionTimeLimitSeconds;
+        sectionTimeLeftRef.current = nextSecTime;
+        sectionDeadlineRef.current =
+          nextSecTime !== null ? now + nextSecTime * 1000 : null;
+        setSectionTimeLeft(nextSecTime);
+        showSectionToast(nextItem.section.title);
+      }
+      questionStartRef.current = now;
+    },
+    [buildRecordForItem, finalizeExam, showSectionToast]
+  );
+
+  const handleSectionTimeout = useCallback(() => {
+    const paper = paperRef.current;
+    if (!paper.length || hasSubmittedRef.current) return;
+
+    const idx = currentIndexRef.current;
+    const currentItem = paper[idx];
+    if (!currentItem) return;
+
+    const activeSectionId = currentItem.section.id;
+    const newRecords: QuestionAnswerRecord[] = [
+      buildRecordForItem(currentItem, selectedIndexRef.current, true),
+    ];
+
+    let nextSectionFirstIdx = -1;
+    for (let i = idx + 1; i < paper.length; i++) {
+      if (paper[i].section.id === activeSectionId) {
+        newRecords.push(buildRecordForItem(paper[i], null, true, 0));
+      } else {
+        nextSectionFirstIdx = i;
+        break;
+      }
+    }
+
+    answersRef.current = [...answersRef.current, ...newRecords];
+
+    if (nextSectionFirstIdx === -1) {
+      void finalizeExam('Completed', null);
+      return;
+    }
+
+    const nextItem = paper[nextSectionFirstIdx];
+    const now = Date.now();
+    const nextQTime = nextItem.question.timeLimitSeconds;
+    const nextSecTime = nextItem.section.sectionTimeLimitSeconds;
+
+    setSelectedIndex(null);
+    selectedIndexRef.current = null;
+    setCurrentIndex(nextSectionFirstIdx);
+    currentIndexRef.current = nextSectionFirstIdx;
+    timeLeftRef.current = nextQTime;
+    sectionTimeLeftRef.current = nextSecTime;
+    questionDeadlineRef.current = now + nextQTime * 1000;
+    sectionDeadlineRef.current =
+      nextSecTime !== null ? now + nextSecTime * 1000 : null;
+    setTimeLeft(nextQTime);
+    setSectionTimeLeft(nextSecTime);
+    questionStartRef.current = now;
+    showSectionToast(nextItem.section.title);
+  }, [buildRecordForItem, finalizeExam, showSectionToast]);
+
+  const handleViolation = useCallback(
+    (reason: string) => {
+      void finalizeExam('Auto-Terminated', reason);
+    },
+    [finalizeExam]
+  );
+
+  const isLockdownActive = Boolean(
+    exam &&
+      paperItems.length > 0 &&
+      session &&
+      !completedAttempt &&
+      !submitting &&
+      !pendingRetryPayload
+  );
+
+  useExamLockdown({
+    isActive: isLockdownActive,
+    onViolation: handleViolation,
+  });
+
+  // Drift-free timestamp countdown loop (checks every 250ms, updates state only on integer change)
+  const advanceRef = useRef(handleAdvanceQuestion);
+  advanceRef.current = handleAdvanceQuestion;
+  const sectionTimeoutRef = useRef(handleSectionTimeout);
+  sectionTimeoutRef.current = handleSectionTimeout;
+
+  const currentItem = paperItems[currentIndex];
+  const activeSectionId = currentItem?.section.id ?? '';
+  const hasSectionTimer = currentItem?.section.sectionTimeLimitSeconds !== null;
+
+  useEffect(() => {
+    if (!exam || !paperItems.length || completedAttempt || submitting || pendingRetryPayload) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      if (hasSubmittedRef.current) return;
+      const now = Date.now();
+
+      // 1. Check section timer against wall-clock deadline
+      if (hasSectionTimer && sectionDeadlineRef.current !== null) {
+        const remainingSec = Math.max(
+          0,
+          Math.ceil((sectionDeadlineRef.current - now) / 1000)
+        );
+        if (remainingSec !== sectionTimeLeftRef.current) {
+          sectionTimeLeftRef.current = remainingSec;
+          setSectionTimeLeft(remainingSec);
+        }
+        if (remainingSec <= 0) {
+          sectionTimeoutRef.current();
+          return;
+        }
+      }
+
+      // 2. Check per-question timer against wall-clock deadline
+      const remainingQ = Math.max(
+        0,
+        Math.ceil((questionDeadlineRef.current - now) / 1000)
+      );
+      if (remainingQ !== timeLeftRef.current) {
+        timeLeftRef.current = remainingQ;
+        setTimeLeft(remainingQ);
+      }
+      if (remainingQ <= 0) {
+        advanceRef.current(true);
+      }
+    }, 250);
+
+    return () => window.clearInterval(timer);
+  }, [
+    currentIndex,
+    activeSectionId,
+    hasSectionTimer,
+    exam,
+    paperItems.length,
+    completedAttempt,
+    submitting,
+    pendingRetryPayload,
+  ]);
+
+  // Keyboard selection shortcuts (1-4 / A-D to pick option, Enter to advance)
+  useEffect(() => {
+    if (!isLockdownActive || !currentItem) return;
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const optionCount = currentItem.question.options.length;
+
+      const map: Record<string, number> = {
+        '1': 0,
+        a: 0,
+        '2': 1,
+        b: 1,
+        '3': 2,
+        c: 2,
+        '4': 3,
+        d: 3,
+      };
+      if (key in map && map[key] < optionCount) {
+        const idx = map[key];
+        setSelectedIndex(idx);
+        selectedIndexRef.current = idx;
+        return;
+      }
+
+      if (key === 'enter') {
+        e.preventDefault();
+        advanceRef.current(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isLockdownActive, currentItem]);
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <p className="text-base font-bold text-slate-900">Unable to Start Assessment</p>
+          <p className="mt-2 text-xs text-slate-600">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/', { replace: true })}
+            className="mt-5 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            Return to Lobby
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (pendingRetryPayload) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+        <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-md">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+            <WifiOff className="h-6 w-6" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">
+            Connection Interrupted During Submission
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            {submitError ||
+              'Your responses and score are preserved safely in this browser. Click below to retry uploading to the server.'}
+          </p>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void persistAttempt(pendingRetryPayload)}
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${submitting ? 'animate-spin' : ''}`} />
+            {submitting ? 'Retrying...' : 'Retry Submission'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session || !exam || paperItems.length === 0 || !currentItem) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Initializing secure exam environment...
+      </div>
+    );
+  }
+
+  if (completedAttempt) {
+    return (
+      <ExamCompletionScreen
+        attempt={completedAttempt}
+        onReturnToLobby={() => navigate('/', { replace: true })}
+      />
+    );
+  }
+
+  const isLastQuestion = currentIndex === paperItems.length - 1;
+  const overallProgressRatio = (currentIndex + 1) / paperItems.length;
+  const isSectionWarning = sectionTimeLeft !== null && sectionTimeLeft < 20;
+
+  return (
+    <div className="exam-locked flex min-h-screen flex-col bg-gradient-to-b from-slate-50 to-slate-100/70">
+      {/* Distraction-free Exam Top Bar */}
+      <header className="border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                <Shield className="h-3 w-3" />
+                Lockdown Active
+              </span>
+              <span className="font-mono text-xs font-semibold text-slate-600">
+                Question {currentIndex + 1} of {paperItems.length}
+              </span>
+              {sectionTimeLeft !== null && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                    isSectionWarning
+                      ? 'animate-pulse bg-rose-100 text-rose-700 ring-1 ring-rose-300'
+                      : 'bg-slate-100 text-slate-800'
+                  }`}
+                >
+                  <Timer className="h-3 w-3" />
+                  Section Time: {formatDurationMMSS(sectionTimeLeft)}
+                </span>
+              )}
+            </div>
+
+            <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg">
+              {exam.title}
+              {(subject?.subjectName ?? session.subjectName) && (
+                <span className="ml-2 font-medium text-slate-500">
+                  — {subject?.subjectName ?? session.subjectName}
+                </span>
+              )}
+            </h1>
+
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Layers className="h-3.5 w-3.5 text-slate-400" />
+              <span className="font-semibold text-slate-700">
+                {currentItem.section.title}
+              </span>
+              <span>
+                ({currentItem.questionIndexInSection + 1} of{' '}
+                {currentItem.sectionTotalQuestions} in section)
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full sm:w-64">
+            <QuestionTimerBar
+              timeLeft={timeLeft}
+              totalTime={currentItem.question.timeLimitSeconds}
+            />
+          </div>
+        </div>
+
+        {/* GPU-composited overall assessment progress strip */}
+        <div className="h-1 w-full overflow-hidden bg-slate-100">
+          <motion.div
+            className="h-full w-full origin-left bg-slate-900"
+            initial={false}
+            animate={{ scaleX: overallProgressRatio }}
+            transition={{ duration: 0.3, ease: 'easeOut' }}
+          />
+        </div>
+      </header>
+
+      {/* Section Transition Notification Pill */}
+      <AnimatePresence>
+        {sectionBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-800 shadow-sm"
+          >
+            <Layers className="h-3.5 w-3.5 text-slate-900" />
+            Now Entering: {sectionBanner}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Question Stage */}
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8 sm:px-6">
+        <AnimatePresence mode="wait">
+          <QuestionCard
+            key={currentItem.question.id}
+            question={currentItem.question}
+            questionNumber={currentIndex + 1}
+            selectedIndex={selectedIndex}
+            onSelect={(idx) => {
+              setSelectedIndex(idx);
+              selectedIndexRef.current = idx;
+            }}
+          />
+        </AnimatePresence>
+
+        {/* Action Footer (Forward-only navigation) */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+          <p className="text-xs text-slate-500">
+            Candidate: <strong className="text-slate-700">{session.candidateName}</strong> •{' '}
+            Keys <kbd className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px]">A–D</kbd>{' '}
+            to select, <kbd className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd> to advance
+          </p>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.985 }}
+            disabled={submitting}
+            onClick={() => handleAdvanceQuestion(false)}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-50"
+          >
+            {isLastQuestion ? (
+              <>
+                <CheckCheck className="h-4 w-4" />
+                <span>{submitting ? 'Submitting...' : 'Submit Exam'}</span>
+              </>
+            ) : (
+              <>
+                <span>Lock & Next Question</span>
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </motion.button>
+        </div>
+      </main>
+    </div>
+  );
+}

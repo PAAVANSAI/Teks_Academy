@@ -1,0 +1,216 @@
+import {
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  User,
+} from 'firebase/auth';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { auth, db, isFirebaseConfigured } from './config';
+import { AdminRole } from '../types/exam';
+
+export interface AdminUser {
+  uid: string;
+  email: string | null;
+  displayName: string;
+  role: AdminRole;
+  isDemo: boolean;
+}
+
+const DEMO_AUTH_KEY = 'cloudassess_demo_admin_user';
+const DEMO_ROLES_KEY = 'cloudassess_demo_super_admins';
+
+export interface DemoAccount {
+  email: string;
+  password: string;
+  displayName: string;
+  role: AdminRole;
+  label: string;
+}
+
+export const DEMO_ACCOUNTS: DemoAccount[] = [
+  {
+    email: 'admin@cloudassess.demo',
+    password: 'admin123',
+    displayName: 'Institute Super Admin',
+    role: 'super_admin',
+    label: 'Super Admin (Creates Exams)',
+  },
+  {
+    email: 'ananya.aws@institute.demo',
+    password: 'faculty123',
+    displayName: 'Prof. Ananya Sharma',
+    role: 'faculty',
+    label: 'Faculty — AWS Cloud (Adds Qs & Checks Results)',
+  },
+  {
+    email: 'karthik.python@institute.demo',
+    password: 'faculty123',
+    displayName: 'Prof. Karthik Rao',
+    role: 'faculty',
+    label: 'Faculty — Python & DSA (Adds Qs & Checks Results)',
+  },
+];
+
+type AuthListener = (user: AdminUser | null) => void;
+const demoListeners = new Set<AuthListener>();
+
+function getEnvSuperAdmins(): string[] {
+  const raw = (import.meta.env.VITE_SUPER_ADMIN_EMAIL ?? '').trim();
+  return raw
+    .split(',')
+    .map((e: string) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export async function fetchSuperAdminEmails(): Promise<{
+  emails: string[];
+  isConfiguredInStore: boolean;
+}> {
+  const envList = getEnvSuperAdmins();
+
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await getDoc(doc(db, 'instituteConfig', 'roles'));
+      if (snap.exists()) {
+        const list = (snap.data()?.superAdminEmails as string[] | undefined) ?? [];
+        const merged = Array.from(
+          new Set([...envList, ...list.map((e) => e.trim().toLowerCase())])
+        );
+        return { emails: merged, isConfiguredInStore: true };
+      }
+      return { emails: envList, isConfiguredInStore: envList.length > 0 };
+    } catch {
+      return { emails: envList, isConfiguredInStore: envList.length > 0 };
+    }
+  }
+
+  try {
+    const raw = localStorage.getItem(DEMO_ROLES_KEY);
+    if (raw) {
+      return {
+        emails: JSON.parse(raw) as string[],
+        isConfiguredInStore: true,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { emails: ['admin@cloudassess.demo'], isConfiguredInStore: true };
+}
+
+export async function saveSuperAdminEmails(emails: string[]): Promise<void> {
+  const normalized = Array.from(
+    new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))
+  );
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(
+      doc(db, 'instituteConfig', 'roles'),
+      { superAdminEmails: normalized, updatedAt: Date.now() },
+      { merge: true }
+    );
+    return;
+  }
+
+  localStorage.setItem(DEMO_ROLES_KEY, JSON.stringify(normalized));
+}
+
+async function resolveFirebaseRole(email: string | null): Promise<AdminRole> {
+  if (!email) return 'faculty';
+  const normalized = email.trim().toLowerCase();
+  const { emails, isConfiguredInStore } = await fetchSuperAdminEmails();
+
+  if (!isConfiguredInStore && emails.length === 0) {
+    // Brand-new Firebase project before role config exists: allow first user to bootstrap Super Admin
+    return 'super_admin';
+  }
+
+  return emails.includes(normalized) ? 'super_admin' : 'faculty';
+}
+
+function getStoredDemoUser(): AdminUser | null {
+  try {
+    const raw = sessionStorage.getItem(DEMO_AUTH_KEY);
+    return raw ? (JSON.parse(raw) as AdminUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+function notifyDemoListeners(user: AdminUser | null) {
+  demoListeners.forEach((listener) => listener(user));
+}
+
+export function getDemoCredentials() {
+  return DEMO_ACCOUNTS[0];
+}
+
+export function subscribeAdminAuth(callback: AuthListener): () => void {
+  if (isFirebaseConfigured && auth) {
+    return onAuthStateChanged(auth, (fbUser: User | null) => {
+      if (!fbUser) {
+        callback(null);
+        return;
+      }
+      void resolveFirebaseRole(fbUser.email).then((role) => {
+        callback({
+          uid: fbUser.uid,
+          email: fbUser.email,
+          displayName: fbUser.displayName || fbUser.email || 'Faculty',
+          role,
+          isDemo: false,
+        });
+      });
+    });
+  }
+
+  demoListeners.add(callback);
+  callback(getStoredDemoUser());
+  return () => {
+    demoListeners.delete(callback);
+  };
+}
+
+export async function loginAdmin(email: string, password: string): Promise<AdminUser> {
+  if (isFirebaseConfigured && auth) {
+    const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+    const role = await resolveFirebaseRole(credential.user.email);
+    return {
+      uid: credential.user.uid,
+      email: credential.user.email,
+      displayName: credential.user.displayName || credential.user.email || 'Faculty',
+      role,
+      isDemo: false,
+    };
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const matched = DEMO_ACCOUNTS.find(
+    (acc) => acc.email.toLowerCase() === normalizedEmail && acc.password === password
+  );
+
+  if (matched) {
+    const demoUser: AdminUser = {
+      uid: `demo_${matched.role}_${matched.email}`,
+      email: matched.email,
+      displayName: matched.displayName,
+      role: matched.role,
+      isDemo: true,
+    };
+    sessionStorage.setItem(DEMO_AUTH_KEY, JSON.stringify(demoUser));
+    notifyDemoListeners(demoUser);
+    return demoUser;
+  }
+
+  throw new Error('Invalid credentials. Use one of the Demo Faculty / Admin accounts below.');
+}
+
+export async function logoutAdmin(): Promise<void> {
+  if (isFirebaseConfigured && auth) {
+    await signOut(auth);
+    return;
+  }
+
+  sessionStorage.removeItem(DEMO_AUTH_KEY);
+  notifyDemoListeners(null);
+}
