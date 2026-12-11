@@ -16,7 +16,7 @@ export const SAMPLE_EXAMS: ExamDefinition[] = [
     endsAt: null,
     isActive: true,
     createdAt: 1735689600000,
-    createdByEmail: 'admin@cloudassess.demo',
+    createdByEmail: 'teksacademyd@gmail.com',
   },
 ];
 
@@ -33,6 +33,7 @@ export const SAMPLE_SUBJECTS: SubjectPaper[] = [
     maxQuestionsToServe: null,
     shuffleQuestions: false,
     maxAttemptsPerStudent: null,
+    paperStatus: 'live',
     isActive: true,
     createdAt: 1735689600000,
     sections: [
@@ -221,6 +222,7 @@ export const SAMPLE_SUBJECTS: SubjectPaper[] = [
     maxQuestionsToServe: null,
     shuffleQuestions: false,
     maxAttemptsPerStudent: null,
+    paperStatus: 'live',
     isActive: true,
     createdAt: 1735689600100,
     sections: [
@@ -311,6 +313,7 @@ export const SAMPLE_SUBJECTS: SubjectPaper[] = [
     maxQuestionsToServe: null,
     shuffleQuestions: false,
     maxAttemptsPerStudent: null,
+    paperStatus: 'live',
     isActive: true,
     createdAt: 1735689600200,
     sections: [

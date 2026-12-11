@@ -105,6 +105,8 @@ export function normalizeSubjectPaper(subject: SubjectPaper): SubjectPaper {
     subject.questions,
     defaultSecTime
   );
+  const paperStatus =
+    subject.paperStatus ?? (subject.isActive ? 'live' : 'draft');
 
   return {
     ...subject,
@@ -115,6 +117,8 @@ export function normalizeSubjectPaper(subject: SubjectPaper): SubjectPaper {
       subject.maxAttemptsPerStudent && subject.maxAttemptsPerStudent > 0
         ? Math.floor(subject.maxAttemptsPerStudent)
         : null,
+    paperStatus,
+    isActive: paperStatus === 'live',
     sections,
     questions,
   };

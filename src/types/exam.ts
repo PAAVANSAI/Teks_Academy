@@ -2,6 +2,8 @@ export type SubmissionStatus = 'Completed' | 'Auto-Terminated';
 
 export type AdminRole = 'super_admin' | 'faculty';
 
+export type PaperStatus = 'draft' | 'submitted' | 'live';
+
 export type QuestionType = 'mcq' | 'coding';
 
 export type CodingLanguage = 'python' | 'java';
@@ -98,6 +100,7 @@ export interface SubjectPaper {
   maxQuestionsToServe?: number | null;
   shuffleQuestions?: boolean;
   maxAttemptsPerStudent?: number | null;
+  paperStatus?: PaperStatus;
   isActive: boolean;
   createdAt: number;
   sections: ExamSection[];

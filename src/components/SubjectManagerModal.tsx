@@ -22,6 +22,7 @@ import {
   ExamDefinition,
   ExamQuestion,
   ExamSection,
+  PaperStatus,
   SubjectPaper,
 } from '../types/exam';
 import { DEFAULT_QUESTION_TIME_SECONDS } from '../data/sampleExams';
@@ -39,7 +40,7 @@ interface SubjectManagerModalProps {
   exams: ExamDefinition[];
   defaultFacultyName: string;
   defaultFacultyEmail: string;
-  canEditFacultyEmail: boolean;
+  isSuperAdmin: boolean;
   onClose: () => void;
   onSave: (subject: SubjectPaper) => Promise<void>;
 }
@@ -112,7 +113,7 @@ export function SubjectManagerModal({
   exams,
   defaultFacultyName,
   defaultFacultyEmail,
-  canEditFacultyEmail,
+  isSuperAdmin,
   onClose,
   onSave,
 }: SubjectManagerModalProps) {
@@ -155,7 +156,9 @@ export function SubjectManagerModal({
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(
     Boolean(normalizedInitial?.shuffleQuestions)
   );
-  const [isActive, setIsActive] = useState(normalizedInitial?.isActive ?? true);
+  const [paperStatus, setPaperStatus] = useState<PaperStatus>(
+    normalizedInitial?.paperStatus ?? 'draft'
+  );
 
   const [sections, setSections] = useState<ExamSection[]>(
     normalizedInitial?.sections.length
@@ -402,8 +405,7 @@ export function SubjectManagerModal({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveWithStatus = async (targetStatus: PaperStatus) => {
     setError(null);
 
     if (!examId) {
@@ -478,7 +480,8 @@ export function SubjectManagerModal({
         maxQuestionsToServe: parsedMaxQuestions,
         maxAttemptsPerStudent: parsedMaxAttempts,
         shuffleQuestions,
-        isActive,
+        paperStatus: targetStatus,
+        isActive: targetStatus === 'live',
         createdAt: normalizedInitial?.createdAt ?? Date.now(),
         sections: sections.map((s) => ({
           ...s,
@@ -517,6 +520,11 @@ export function SubjectManagerModal({
     }
   };
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveWithStatus(paperStatus);
+  };
+
   const visibleQuestions =
     sectionFilter === 'all'
       ? questions
@@ -551,49 +559,63 @@ export function SubjectManagerModal({
           </button>
         </div>
 
-        {/* Always-visible quick Subject + Exam selector bar */}
-        <div className="grid gap-3 border-b border-slate-200 bg-slate-50/80 px-6 py-3 sm:grid-cols-3">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600">
-              Shared Exam Event
-            </label>
-            <select
-              value={examId}
-              onChange={(e) => setExamId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-            >
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.title}
-                </option>
-              ))}
-            </select>
+        {/* Header Info Strip (Read-only for Faculty so they never feel overwhelmed) */}
+        {isSuperAdmin ? (
+          <div className="grid gap-3 border-b border-slate-200 bg-slate-50/80 px-6 py-3 sm:grid-cols-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Shared Exam Event
+              </label>
+              <select
+                value={examId}
+                onChange={(e) => setExamId(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+              >
+                {exams.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Subject Name <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={subjectName}
+                onChange={(e) => setSubjectName(e.target.value)}
+                placeholder="e.g. Database Management Systems"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Faculty Name <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={facultyName}
+                onChange={(e) => setFacultyName(e.target.value)}
+                placeholder="e.g. Prof. Meera Nair"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600">
-              Subject Name <span className="text-rose-600">*</span>
-            </label>
-            <input
-              type="text"
-              value={subjectName}
-              onChange={(e) => setSubjectName(e.target.value)}
-              placeholder="e.g. Database Management Systems"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-            />
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-6 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-white px-2.5 py-1 font-semibold text-slate-800 ring-1 ring-slate-200">
+                Exam: {exams.find((e) => e.id === examId)?.title ?? examId}
+              </span>
+              <span className="rounded-md bg-slate-900 px-2.5 py-1 font-semibold text-white">
+                Subject: {subjectName}
+              </span>
+            </div>
+            <span className="text-slate-500">Faculty: {facultyName}</span>
           </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600">
-              Faculty Name <span className="text-rose-600">*</span>
-            </label>
-            <input
-              type="text"
-              value={facultyName}
-              onChange={(e) => setFacultyName(e.target.value)}
-              placeholder="e.g. Prof. Meera Nair"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
-            />
-          </div>
-        </div>
+        )}
 
         {/* Modal Tabs */}
         <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50 px-6 pt-2">
@@ -673,7 +695,7 @@ export function SubjectManagerModal({
                     <input
                       type="email"
                       value={facultyEmail}
-                      disabled={!canEditFacultyEmail}
+                      disabled={!isSuperAdmin}
                       onChange={(e) => setFacultyEmail(e.target.value)}
                       className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
                     />
@@ -745,15 +767,28 @@ export function SubjectManagerModal({
                     Shuffle questions within each section per student
                   </label>
 
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={(e) => setIsActive(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                    />
-                    Active & selectable by students
-                  </label>
+                  {isSuperAdmin ? (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+                      <span className="text-xs font-semibold text-slate-800">
+                        Paper Status
+                      </span>
+                      <select
+                        value={paperStatus}
+                        onChange={(e) =>
+                          setPaperStatus(e.target.value as PaperStatus)
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900"
+                      >
+                        <option value="draft">Preparing (Draft)</option>
+                        <option value="submitted">Submitted by Faculty</option>
+                        <option value="live">Live for Students</option>
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                      When your questions are ready, click <strong className="mx-1 text-slate-900">Save &amp; Publish Paper</strong> below so the Super Admin can make it live.
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1382,7 +1417,7 @@ export function SubjectManagerModal({
               {questions.length} question{questions.length === 1 ? '' : 's'} in bank
               {maxQuestionsToServe ? ` (serving ${maxQuestionsToServe})` : ''}
             </p>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={onClose}
@@ -1390,14 +1425,43 @@ export function SubjectManagerModal({
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-              >
-                <Save className="h-3.5 w-3.5" />
-                {saving ? 'Saving...' : 'Save Subject Paper'}
-              </button>
+              {isSuperAdmin ? (
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {saving ? 'Saving...' : 'Save Subject Paper'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      void saveWithStatus(
+                        paperStatus === 'live' ? 'live' : 'draft'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {paperStatus === 'live' ? 'Save Updates' : 'Save Draft'}
+                  </button>
+                  {paperStatus !== 'live' && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void saveWithStatus('submitted')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {saving ? 'Publishing...' : 'Save & Publish Paper'}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </form>
