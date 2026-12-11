@@ -12,6 +12,7 @@ import {
   query,
   setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from './config';
 import {
@@ -613,7 +614,127 @@ export async function recordStudentAttemptStarted(
   }
 }
 
-export async function deleteAttempt(attemptId: string): Promise<void> {
+function clearLocalAttemptLocksForDeleted(
+  attemptsToDelete: ExamAttempt[],
+  clearAllLocks = false
+) {
+  try {
+    if (clearAllLocks) {
+      localStorage.removeItem(LOCAL_ATTEMPT_LOCKS_KEY);
+      return;
+    }
+    const localCounts = readLocalLockCounts();
+    let changed = false;
+    for (const attempt of attemptsToDelete) {
+      const lockId = buildAttemptLockId(
+        attempt.examId,
+        attempt.subjectId,
+        attempt.candidateEmail
+      );
+      if (lockId in localCounts) {
+        const nextCount = (localCounts[lockId] ?? 0) - 1;
+        if (nextCount <= 0) {
+          delete localCounts[lockId];
+        } else {
+          localCounts[lockId] = nextCount;
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      localStorage.setItem(LOCAL_ATTEMPT_LOCKS_KEY, JSON.stringify(localCounts));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+async function cleanupFirestoreAttemptLocks(
+  attemptsToDelete: ExamAttempt[],
+  clearAllLocks = false
+): Promise<void> {
+  if (!isFirebaseConfigured || !db) return;
+
+  try {
+    if (clearAllLocks) {
+      const snap = await getDocs(collection(db, 'attemptLocks'));
+      const docs = snap.docs;
+      for (let i = 0; i < docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of docs.slice(i, i + 400)) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+      }
+      return;
+    }
+
+    const countsByLockId = new Map<string, number>();
+    for (const attempt of attemptsToDelete) {
+      const lockId = buildAttemptLockId(
+        attempt.examId,
+        attempt.subjectId,
+        attempt.candidateEmail
+      );
+      countsByLockId.set(lockId, (countsByLockId.get(lockId) ?? 0) + 1);
+    }
+
+    for (const [lockId, removedCount] of countsByLockId.entries()) {
+      const lockRef = doc(db, 'attemptLocks', lockId);
+      const snap = await getDoc(lockRef);
+      if (!snap.exists()) continue;
+      const currentCount = Number(snap.data()?.count ?? 0);
+      const nextCount = currentCount - removedCount;
+      if (nextCount <= 0) {
+        await deleteDoc(lockRef);
+      } else {
+        await setDoc(
+          lockRef,
+          { count: nextCount, updatedAt: Date.now() },
+          { merge: true }
+        );
+      }
+    }
+  } catch {
+    // Non-blocking fallback if attemptLocks cannot be read/cleaned
+  }
+}
+
+export async function deleteAttemptsBatch(
+  attemptsToDelete: ExamAttempt[],
+  clearAllLocks = false
+): Promise<number> {
+  if (attemptsToDelete.length === 0) return 0;
+
+  if (isFirebaseConfigured && db) {
+    for (let i = 0; i < attemptsToDelete.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const attempt of attemptsToDelete.slice(i, i + 400)) {
+        batch.delete(doc(db, 'attempts', attempt.id));
+      }
+      await batch.commit();
+    }
+    await cleanupFirestoreAttemptLocks(attemptsToDelete, clearAllLocks);
+    clearLocalAttemptLocksForDeleted(attemptsToDelete, clearAllLocks);
+    return attemptsToDelete.length;
+  }
+
+  const removeIds = new Set(attemptsToDelete.map((a) => a.id));
+  const current = readDemoAttempts();
+  writeDemoAttempts(current.filter((a) => !removeIds.has(a.id)));
+  clearLocalAttemptLocksForDeleted(attemptsToDelete, clearAllLocks);
+  return attemptsToDelete.length;
+}
+
+export async function deleteAttempt(
+  attemptId: string,
+  attemptMeta?: ExamAttempt
+): Promise<void> {
+  if (attemptMeta) {
+    await deleteAttemptsBatch([attemptMeta], false);
+    return;
+  }
+
   if (isFirebaseConfigured && db) {
     await deleteDoc(doc(db, 'attempts', attemptId));
     return;

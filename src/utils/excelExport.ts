@@ -39,9 +39,8 @@ export function exportMarksSummaryExcel(
     }
   }
 
-  const summaryList = Array.from(bestByStudentSubject.values()).sort((a, b) =>
-    a.candidateName.localeCompare(b.candidateName)
-  );
+  // Preserve the active sort order selected in the Results table (Roll No, Exam, Score, etc.)
+  const summaryList = Array.from(bestByStudentSubject.values());
 
   const metadataKeys = Array.from(
     new Set(

@@ -11,7 +11,13 @@ import {
 import { EnrichedAttempt } from '../types/exam';
 import { formatDurationMMSS, formatTimestamp } from '../utils/formatters';
 
-export type SortField = 'submittedAt' | 'percentage' | 'totalTimeSeconds';
+export type SortField =
+  | 'submittedAt'
+  | 'percentage'
+  | 'totalTimeSeconds'
+  | 'examTitle'
+  | 'candidateEmail'
+  | 'candidateName';
 export type SortDirection = 'asc' | 'desc';
 
 interface AttemptsTableProps {
@@ -20,7 +26,7 @@ interface AttemptsTableProps {
   sortDirection: SortDirection;
   onSort: (field: SortField) => void;
   onInspect: (attempt: EnrichedAttempt) => void;
-  onDeleteAttempt?: (attemptId: string) => void;
+  onDeleteAttempt?: (attempt: EnrichedAttempt) => void;
 }
 
 export function AttemptsTable({
@@ -91,11 +97,15 @@ export function AttemptsTable({
         <table className="min-w-full divide-y divide-slate-200 text-left">
           <thead className="bg-slate-50">
             <tr>
-              <th className="px-5 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Candidate
+              <th className="px-5 py-3.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <SortHeader field="candidateName" label="Candidate" />
+                  <span className="text-xs text-slate-300">/</span>
+                  <SortHeader field="candidateEmail" label="Roll No" />
+                </div>
               </th>
-              <th className="px-5 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Exam & Subject
+              <th className="px-5 py-3.5">
+                <SortHeader field="examTitle" label="Exam & Subject" />
               </th>
               <th className="px-5 py-3.5">
                 <SortHeader field="percentage" label="Score" />
@@ -208,11 +218,12 @@ export function AttemptsTable({
                       {onDeleteAttempt && (
                         <button
                           type="button"
-                          onClick={() => onDeleteAttempt(attempt.id)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Delete attempt"
+                          onClick={() => onDeleteAttempt(attempt)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50"
+                          title="Delete this student's marks / attempt"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
+                          Delete
                         </button>
                       )}
                     </div>

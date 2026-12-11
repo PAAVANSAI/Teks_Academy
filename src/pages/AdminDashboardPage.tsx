@@ -25,6 +25,7 @@ import {
   PauseCircle,
   Clock3,
   Code2,
+  ArrowUpDown,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { MetricCard } from '../components/MetricCard';
@@ -38,6 +39,10 @@ import { ExamManagerModal } from '../components/ExamManagerModal';
 import { SubjectManagerModal } from '../components/SubjectManagerModal';
 import { AnalyticsCharts } from '../components/AnalyticsCharts';
 import {
+  DeleteModalState,
+  ResultsDeleteModal,
+} from '../components/ResultsDeleteModal';
+import {
   AdminUser,
   createFacultyAuthAccount,
   DEMO_ACCOUNTS,
@@ -50,7 +55,7 @@ import {
 } from '../firebase/auth';
 import { isFirebaseConfigured } from '../firebase/config';
 import {
-  deleteAttempt,
+  deleteAttemptsBatch,
   deleteExam,
   deleteFacultyAccount,
   deleteSubjectPaper,
@@ -118,6 +123,8 @@ export function AdminDashboardPage() {
   // Modals & feedback
   const [inspectedAttempt, setInspectedAttempt] =
     useState<EnrichedAttempt | null>(null);
+  const [deleteModalState, setDeleteModalState] =
+    useState<DeleteModalState | null>(null);
   const [editingExam, setEditingExam] = useState<ExamDefinition | null>(null);
   const [isExamModalOpen, setIsExamModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<SubjectPaper | null>(null);
@@ -260,11 +267,40 @@ export function AdminDashboardPage() {
       return true;
     });
 
+    const naturalCompare = (a: string, b: string) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
     return [...filtered].sort((a, b) => {
       const mul = sortDirection === 'asc' ? 1 : -1;
       if (sortField === 'percentage') return (a.percentage - b.percentage) * mul;
       if (sortField === 'totalTimeSeconds')
         return (a.totalTimeSeconds - b.totalTimeSeconds) * mul;
+      if (sortField === 'candidateEmail') {
+        const cmp = naturalCompare(
+          a.candidateEmail.trim(),
+          b.candidateEmail.trim()
+        );
+        if (cmp !== 0) return cmp * mul;
+        return naturalCompare(a.examTitle, b.examTitle);
+      }
+      if (sortField === 'candidateName') {
+        const cmp = naturalCompare(
+          a.candidateName.trim(),
+          b.candidateName.trim()
+        );
+        if (cmp !== 0) return cmp * mul;
+        return naturalCompare(a.candidateEmail.trim(), b.candidateEmail.trim());
+      }
+      if (sortField === 'examTitle') {
+        const examCmp = naturalCompare(a.examTitle, b.examTitle);
+        if (examCmp !== 0) return examCmp * mul;
+        const subjCmp = naturalCompare(
+          a.subjectName ?? '',
+          b.subjectName ?? ''
+        );
+        if (subjCmp !== 0) return subjCmp * mul;
+        return naturalCompare(a.candidateEmail.trim(), b.candidateEmail.trim());
+      }
       return (a.submittedAt - b.submittedAt) * mul;
     });
   }, [
@@ -320,8 +356,41 @@ export function AdminDashboardPage() {
       setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
-      setSortDirection('desc');
+      setSortDirection(
+        field === 'percentage' || field === 'submittedAt' ? 'desc' : 'asc'
+      );
     }
+  };
+
+  const handleConfirmDeleteSingle = async (
+    targetAttempt: EnrichedAttempt,
+    deleteAllForStudentInPaper: boolean
+  ) => {
+    const emailLower = targetAttempt.candidateEmail.trim().toLowerCase();
+    const subjectScope = targetAttempt.subjectId || '';
+    const targets = deleteAllForStudentInPaper
+      ? scopedAttempts.filter(
+          (a) =>
+            a.examId === targetAttempt.examId &&
+            (a.subjectId || '') === subjectScope &&
+            a.candidateEmail.trim().toLowerCase() === emailLower
+        )
+      : [targetAttempt];
+
+    const removed = await deleteAttemptsBatch(targets, false);
+    showNotice(
+      `Deleted ${removed} mark record${removed === 1 ? '' : 's'} for ${targetAttempt.candidateName} (${targetAttempt.candidateEmail}).`
+    );
+  };
+
+  const handleConfirmClearInstitute = async (scope: 'filtered' | 'all') => {
+    const targets =
+      scope === 'filtered' ? filteredAndSortedAttempts : scopedAttempts;
+    const isFullClear = scope === 'all' && isSuperAdmin;
+    const removed = await deleteAttemptsBatch(targets, isFullClear);
+    showNotice(
+      `Cleared ${removed} Institute result record${removed === 1 ? '' : 's'}.`
+    );
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -1644,6 +1713,41 @@ export function AdminDashboardPage() {
                   <option value="Auto-Terminated">Auto-Terminated Only</option>
                 </select>
 
+                <div className="inline-flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  <select
+                    value={sortField}
+                    onChange={(e) => {
+                      const nextField = e.target.value as SortField;
+                      setSortField(nextField);
+                      setSortDirection(
+                        nextField === 'percentage' || nextField === 'submittedAt'
+                          ? 'desc'
+                          : 'asc'
+                      );
+                    }}
+                    aria-label="Sort results by"
+                    className="bg-transparent px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none"
+                  >
+                    <option value="submittedAt">Sort: Submitted Time</option>
+                    <option value="candidateEmail">Sort: Roll Number / ID</option>
+                    <option value="examTitle">Sort: Exam &amp; Subject</option>
+                    <option value="candidateName">Sort: Student Name</option>
+                    <option value="percentage">Sort: Score (%)</option>
+                    <option value="totalTimeSeconds">Sort: Time Taken</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                    }
+                    title={`Order: ${sortDirection === 'asc' ? 'Ascending' : 'Descending'} (click to flip)`}
+                    className="inline-flex items-center gap-1 border-l border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <ArrowUpDown className="h-3.5 w-3.5" />
+                    {sortDirection === 'asc' ? 'Asc' : 'Desc'}
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   disabled={filteredAndSortedAttempts.length === 0}
@@ -1673,6 +1777,26 @@ export function AdminDashboardPage() {
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   All Attempts (.xlsx)
                 </button>
+
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    disabled={enrichedAttempts.length === 0}
+                    onClick={() =>
+                      setDeleteModalState({
+                        mode: 'clear-institute',
+                        allAttempts: enrichedAttempts,
+                        filteredAttempts: filteredAndSortedAttempts,
+                        isFiltered:
+                          filteredAndSortedAttempts.length < enrichedAttempts.length,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear Institute Results
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1682,11 +1806,9 @@ export function AdminDashboardPage() {
               sortDirection={sortDirection}
               onSort={handleSort}
               onInspect={(attempt) => setInspectedAttempt(attempt)}
-              onDeleteAttempt={(id) => {
-                if (window.confirm('Delete this student attempt record?')) {
-                  void deleteAttempt(id);
-                }
-              }}
+              onDeleteAttempt={(attempt) =>
+                setDeleteModalState({ mode: 'single-student', attempt })
+              }
             />
           </div>
         )}
@@ -1695,6 +1817,17 @@ export function AdminDashboardPage() {
       <CandidateBreakdownModal
         attempt={inspectedAttempt}
         onClose={() => setInspectedAttempt(null)}
+        onDeleteAttempt={(attempt) => {
+          setInspectedAttempt(null);
+          setDeleteModalState({ mode: 'single-student', attempt });
+        }}
+      />
+
+      <ResultsDeleteModal
+        state={deleteModalState}
+        onClose={() => setDeleteModalState(null)}
+        onConfirmDeleteSingle={handleConfirmDeleteSingle}
+        onConfirmClearInstitute={handleConfirmClearInstitute}
       />
 
       {isExamModalOpen && (
