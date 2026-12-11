@@ -132,11 +132,50 @@ export async function saveSuperAdminEmails(emails: string[]): Promise<void> {
   localStorage.setItem(DEMO_ROLES_KEY, JSON.stringify(normalized));
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function resolveFirebaseRole(email: string | null): Promise<AdminRole> {
   if (!email) return 'faculty';
   const normalized = email.trim().toLowerCase();
-  const { emails } = await fetchSuperAdminEmails();
-  return emails.includes(normalized) ? 'super_admin' : 'faculty';
+  const envList = getEnvSuperAdmins();
+
+  // Instant 0ms resolution for primary Super Admin & env-configured Super Admins
+  if (envList.includes(normalized)) {
+    return 'super_admin';
+  }
+
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await withTimeout(
+        getDoc(doc(db, 'instituteConfig', 'roles')),
+        2500
+      );
+      if (snap.exists()) {
+        const list = (snap.data()?.superAdminEmails as string[] | undefined) ?? [];
+        if (list.some((e) => e.trim().toLowerCase() === normalized)) {
+          return 'super_admin';
+        }
+      }
+    } catch {
+      // Fallback to faculty if Firestore is offline or not yet initialized
+    }
+  }
+
+  return 'faculty';
 }
 
 function getStoredDemoUser(): AdminUser | null {
@@ -218,6 +257,17 @@ export function subscribeAdminAuth(callback: AuthListener): () => void {
     return onAuthStateChanged(auth, (fbUser: User | null) => {
       if (!fbUser) {
         callback(null);
+        return;
+      }
+      const normalized = (fbUser.email ?? '').trim().toLowerCase();
+      if (getEnvSuperAdmins().includes(normalized)) {
+        callback({
+          uid: fbUser.uid,
+          email: fbUser.email,
+          displayName: fbUser.displayName || fbUser.email || 'Super Admin',
+          role: 'super_admin',
+          isDemo: false,
+        });
         return;
       }
       void resolveFirebaseRole(fbUser.email).then((role) => {
