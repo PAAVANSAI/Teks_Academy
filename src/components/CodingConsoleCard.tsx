@@ -22,7 +22,6 @@ import {
 } from '../types/exam';
 import {
   CodeExecutionResult,
-  DEFAULT_STARTER_CODE,
   executeCode,
   runTestCases,
 } from '../utils/codeRunner';
@@ -30,8 +29,12 @@ import {
 interface CodingConsoleCardProps {
   question: ExamQuestion;
   questionNumber: number;
+  language: CodingLanguage;
+  canSwitchLanguage: boolean;
+  onLanguageChange: (language: CodingLanguage) => void;
   code: string;
   onCodeChange: (code: string) => void;
+  onResetCode: () => void;
   testResults: TestCaseResult[] | null;
   onTestResultsChange: (results: TestCaseResult[] | null) => void;
 }
@@ -39,15 +42,18 @@ interface CodingConsoleCardProps {
 export function CodingConsoleCard({
   question,
   questionNumber,
+  language,
+  canSwitchLanguage,
+  onLanguageChange,
   code,
   onCodeChange,
+  onResetCode,
   testResults,
   onTestResultsChange,
 }: CodingConsoleCardProps) {
-  const language: CodingLanguage = question.language === 'java' ? 'java' : 'python';
   const allTestCases = question.testCases ?? [];
   const sampleTestCases = allTestCases.filter((tc) => !tc.isHidden);
-  const hiddenCount = allTestCases.filter((tc) => tc.isHidden).length;
+  const hiddenTestCases = allTestCases.filter((tc) => tc.isHidden);
 
   const [consoleTab, setConsoleTab] = useState<'tests' | 'custom'>('tests');
   const [runningTests, setRunningTests] = useState(false);
@@ -60,12 +66,6 @@ export function CodingConsoleCard({
     const langExt = language === 'java' ? java() : python();
     return [langExt, EditorView.lineWrapping];
   }, [language]);
-
-  const handleResetCode = () => {
-    const starter = question.starterCode ?? DEFAULT_STARTER_CODE[language];
-    onCodeChange(starter);
-    onTestResultsChange(null);
-  };
 
   const handleRunSampleTests = async () => {
     setConsoleTab('tests');
@@ -94,7 +94,13 @@ export function CodingConsoleCard({
     }
   };
 
+  const resultsById = useMemo(
+    () => new Map((testResults ?? []).map((r) => [r.testCaseId, r])),
+    [testResults]
+  );
+
   const passedCount = testResults ? testResults.filter((r) => r.passed).length : 0;
+  const displayedCases = sampleTestCases.length > 0 ? sampleTestCases : allTestCases;
 
   return (
     <motion.div
@@ -106,7 +112,7 @@ export function CodingConsoleCard({
       className="grid gap-4 lg:grid-cols-12"
     >
       {/* Left Pane: Problem Description & Sample Test Cases */}
-      <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-md shadow-slate-200/50 lg:col-span-5 lg:max-h-[72vh] lg:overflow-y-auto">
+      <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-md shadow-slate-200/50 lg:col-span-5 lg:max-h-[74vh] lg:overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white">
@@ -120,7 +126,11 @@ export function CodingConsoleCard({
               }`}
             >
               <Code2 className="h-3 w-3" />
-              {language === 'java' ? 'Java 21' : 'Python 3'}
+              {canSwitchLanguage
+                ? `Active: ${language === 'java' ? 'Java' : 'Python 3'} (Switchable)`
+                : language === 'java'
+                  ? 'Java'
+                  : 'Python 3'}
             </span>
           </div>
 
@@ -140,10 +150,10 @@ export function CodingConsoleCard({
             <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Sample Test Cases ({sampleTestCases.length})
             </p>
-            {hiddenCount > 0 && (
+            {hiddenTestCases.length > 0 && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
-                <Lock className="h-3 w-3" />+{hiddenCount} hidden grading case
-                {hiddenCount === 1 ? '' : 's'}
+                <Lock className="h-3 w-3" />+{hiddenTestCases.length} hidden grading case
+                {hiddenTestCases.length === 1 ? '' : 's'}
               </span>
             )}
           </div>
@@ -177,23 +187,46 @@ export function CodingConsoleCard({
         </div>
       </div>
 
-      {/* Right Pane: CodeMirror Dark IDE + Live Console */}
+      {/* Right Pane: CodeMirror Dark IDE + Live Console with Pre-Visible Test Cases */}
       <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#1e222a] text-slate-100 shadow-lg lg:col-span-7">
         {/* IDE Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 bg-[#181b22] px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-            <span className="ml-2 rounded-md bg-slate-800 px-2.5 py-0.5 font-mono text-xs font-medium text-slate-200">
-              {language === 'java' ? 'Main.java' : 'solution.py'}
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="hidden sm:flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+            </div>
+
+            {canSwitchLanguage ? (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="student-language-select"
+                  className="text-[11px] font-semibold text-slate-400"
+                >
+                  Language:
+                </label>
+                <select
+                  id="student-language-select"
+                  value={language}
+                  onChange={(e) => onLanguageChange(e.target.value as CodingLanguage)}
+                  className="rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="python">Python 3 (solution.py)</option>
+                  <option value="java">Java (Main.java)</option>
+                </select>
+              </div>
+            ) : (
+              <span className="rounded-md bg-slate-800 px-2.5 py-1 font-mono text-xs font-medium text-slate-200">
+                {language === 'java' ? 'Main.java' : 'solution.py'}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleResetCode}
+              onClick={onResetCode}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -217,10 +250,10 @@ export function CodingConsoleCard({
         </div>
 
         {/* Code Editor */}
-        <div className="min-h-[260px] max-h-[340px] overflow-auto border-b border-slate-700/80 text-sm">
+        <div className="min-h-[250px] max-h-[330px] overflow-auto border-b border-slate-700/80 text-sm">
           <CodeMirror
             value={code}
-            height="300px"
+            height="290px"
             theme={oneDark}
             extensions={extensions}
             onChange={(val) => {
@@ -252,7 +285,7 @@ export function CodingConsoleCard({
                 }`}
               >
                 <Terminal className="h-3.5 w-3.5" />
-                Test Results
+                Test Cases ({displayedCases.length})
                 {testResults && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
@@ -261,7 +294,7 @@ export function CodingConsoleCard({
                         : 'bg-rose-500/20 text-rose-300'
                     }`}
                   >
-                    {passedCount}/{testResults.length}
+                    {passedCount}/{testResults.length} passed
                   </span>
                 )}
               </button>
@@ -280,83 +313,108 @@ export function CodingConsoleCard({
             </div>
           </div>
 
-          <div className="h-44 overflow-y-auto p-4 text-xs">
+          <div className="h-52 overflow-y-auto p-4 text-xs">
             {consoleTab === 'tests' ? (
-              runningTests ? (
-                <div className="flex h-full items-center justify-center gap-2 text-slate-400">
-                  <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-                  {language === 'java'
-                    ? 'Compiling & running Java test cases in parallel (~2s)...'
-                    : 'Running Python 3 test cases in browser...'}
-                </div>
-              ) : !testResults ? (
-                <div className="flex h-full flex-col items-center justify-center text-center text-slate-400">
-                  <p className="font-medium text-slate-300">
-                    Click &ldquo;Run Sample Tests&rdquo; to test your code in real time.
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    All sample + hidden test cases are graded automatically when you submit this question.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {testResults.map((res, idx) => (
-                    <div
-                      key={`${res.testCaseId}-${idx}`}
-                      className={`rounded-xl border p-3 ${
-                        res.passed
-                          ? 'border-emerald-500/30 bg-emerald-950/20'
-                          : 'border-rose-500/30 bg-rose-950/20'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="inline-flex items-center gap-1.5 font-semibold">
-                          {res.passed ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              <div className="space-y-2.5">
+                {runningTests && (
+                  <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3 py-2 text-emerald-200">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                    {language === 'java'
+                      ? 'Compiling & running Java test cases in parallel (~2s)...'
+                      : 'Running Python 3 test cases in browser...'}
+                  </div>
+                )}
+
+                {displayedCases.map((tc, idx) => {
+                  const res = resultsById.get(tc.id);
+                  const cardBorder = !res
+                    ? 'border-slate-700/80 bg-[#1c2028]'
+                    : res.passed
+                      ? 'border-emerald-500/40 bg-emerald-950/20'
+                      : 'border-rose-500/40 bg-rose-950/20';
+
+                  return (
+                    <div key={tc.id} className={`rounded-xl border p-3 ${cardBorder}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                          {res ? (
+                            res.passed ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                            ) : (
+                              <XCircle className="h-3.5 w-3.5 text-rose-400" />
+                            )
                           ) : (
-                            <XCircle className="h-3.5 w-3.5 text-rose-400" />
+                            <span className="h-2 w-2 rounded-full bg-slate-500" />
                           )}
-                          {res.isHidden
+                          {tc.isHidden
                             ? `Hidden Test Case #${idx + 1}`
                             : `Sample Test Case #${idx + 1}`}
                         </span>
+
                         <span
-                          className={`font-mono text-[11px] font-semibold ${
-                            res.passed ? 'text-emerald-300' : 'text-rose-300'
+                          className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                            !res
+                              ? 'bg-slate-800 text-slate-400'
+                              : res.passed
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-300'
                           }`}
                         >
-                          {res.passed ? 'PASSED' : 'FAILED'}
+                          {!res ? 'READY' : res.passed ? 'PASSED' : 'FAILED'}
                         </span>
                       </div>
 
-                      {!res.isHidden && (
-                        <div className="mt-2 grid gap-2 sm:grid-cols-2 font-mono text-[11px]">
+                      {!tc.isHidden && (
+                        <div
+                          className={`mt-2 grid gap-2 font-mono text-[11px] ${
+                            res ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                          }`}
+                        >
+                          <div>
+                            <span className="text-slate-400">Input:</span>
+                            <pre className="mt-0.5 overflow-x-auto rounded bg-black/35 p-1.5 text-slate-200">
+                              {tc.input || '(empty)'}
+                            </pre>
+                          </div>
                           <div>
                             <span className="text-slate-400">Expected:</span>
-                            <pre className="mt-0.5 rounded bg-black/30 p-1.5 text-slate-200">
-                              {res.expectedOutput}
+                            <pre className="mt-0.5 overflow-x-auto rounded bg-black/35 p-1.5 text-slate-200">
+                              {tc.expectedOutput}
                             </pre>
                           </div>
-                          <div>
-                            <span className="text-slate-400">Your Output:</span>
-                            <pre className="mt-0.5 rounded bg-black/30 p-1.5 text-slate-200">
-                              {res.actualOutput || '(no stdout)'}
-                            </pre>
-                          </div>
+                          {res && (
+                            <div>
+                              <span className="text-slate-400">Your Output:</span>
+                              <pre className="mt-0.5 overflow-x-auto rounded bg-black/35 p-1.5 text-slate-200">
+                                {res.actualOutput || '(no stdout)'}
+                              </pre>
+                            </div>
+                          )}
                         </div>
                       )}
 
-                      {res.error && (
+                      {res?.error && (
                         <pre className="mt-2 overflow-x-auto rounded bg-rose-950/60 p-2 font-mono text-[11px] text-rose-200">
                           {res.error}
                         </pre>
                       )}
                     </div>
-                  ))}
-                </div>
-              )
+                  );
+                })}
+
+                {hiddenTestCases.length > 0 && sampleTestCases.length > 0 && (
+                  <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-[#1a1d24] px-3 py-2 text-[11px] text-slate-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className="h-3 w-3 text-slate-500" />
+                      +{hiddenTestCases.length} Hidden Test Case
+                      {hiddenTestCases.length === 1 ? '' : 's'}
+                    </span>
+                    <span>Auto-graded on Submit</span>
+                  </div>
+                )}
+              </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 h-full">
+              <div className="grid h-full gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-2">
                   <textarea
                     rows={4}
@@ -392,7 +450,7 @@ export function CodingConsoleCard({
                   {customError ? (
                     <pre className="whitespace-pre-wrap text-rose-300">{customError}</pre>
                   ) : customOutput ? (
-                    <div className="flex-1 overflow-y-auto space-y-1">
+                    <div className="flex-1 space-y-1 overflow-y-auto">
                       {customOutput.compileError && (
                         <pre className="whitespace-pre-wrap text-rose-300">
                           {customOutput.compileError}
@@ -411,13 +469,13 @@ export function CodingConsoleCard({
                       {!customOutput.stdout &&
                         !customOutput.stderr &&
                         !customOutput.compileError && (
-                          <span className="text-slate-500">(Program exited with no output)</span>
+                          <span className="text-slate-500">
+                            (Program exited with no output)
+                          </span>
                         )}
                     </div>
                   ) : (
-                    <span className="text-slate-500">
-                      Output will appear here...
-                    </span>
+                    <span className="text-slate-500">Output will appear here...</span>
                   )}
                 </div>
               </div>

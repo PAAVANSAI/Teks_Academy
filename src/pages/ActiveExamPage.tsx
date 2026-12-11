@@ -80,6 +80,7 @@ export function ActiveExamPage() {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
 
   // Coding question state
+  const [activeCodingLang, setActiveCodingLang] = useState<CodingLanguage>('python');
   const [codeValue, setCodeValue] = useState<string>('');
   const [codingResults, setCodingResults] = useState<TestCaseResult[] | null>(null);
   const [gradingCode, setGradingCode] = useState(false);
@@ -101,6 +102,11 @@ export function ActiveExamPage() {
   const paperRef = useRef<PaperItem[]>([]);
   const currentIndexRef = useRef(0);
   const selectedIndexRef = useRef<number | null>(null);
+  const activeCodingLangRef = useRef<CodingLanguage>('python');
+  const codeDraftsRef = useRef<Record<CodingLanguage, string>>({
+    python: DEFAULT_STARTER_CODE.python,
+    java: DEFAULT_STARTER_CODE.java,
+  });
   const codeValueRef = useRef<string>('');
   const codingResultsRef = useRef<TestCaseResult[] | null>(null);
   const questionDeadlineRef = useRef<number>(Date.now() + 60_000);
@@ -116,6 +122,7 @@ export function ActiveExamPage() {
   paperRef.current = paperItems;
   currentIndexRef.current = currentIndex;
   selectedIndexRef.current = selectedIndex;
+  activeCodingLangRef.current = activeCodingLang;
   codeValueRef.current = codeValue;
   codingResultsRef.current = codingResults;
 
@@ -132,20 +139,77 @@ export function ActiveExamPage() {
     }, 2800);
   }, []);
 
-  const initQuestionState = useCallback((item: PaperItem) => {
-    if (item.question.type === 'coding') {
-      const lang: CodingLanguage =
-        item.question.language === 'java' ? 'java' : 'python';
-      const starter = item.question.starterCode ?? DEFAULT_STARTER_CODE[lang];
-      setCodeValue(starter);
-      codeValueRef.current = starter;
+  const getInitialLanguageForQuestion = useCallback(
+    (item: PaperItem): CodingLanguage => {
+      if (item.question.language === 'java') return 'java';
+      if (item.question.language === 'python') return 'python';
+      return item.question.defaultLanguage === 'java' ? 'java' : 'python';
+    },
+    []
+  );
+
+  const initQuestionState = useCallback(
+    (item: PaperItem) => {
+      if (item.question.type === 'coding') {
+        const lang = getInitialLanguageForQuestion(item);
+        const customStarter = item.question.starterCode?.trim()
+          ? item.question.starterCode
+          : null;
+
+        const drafts: Record<CodingLanguage, string> = {
+          python:
+            lang === 'python' && customStarter
+              ? customStarter
+              : DEFAULT_STARTER_CODE.python,
+          java:
+            lang === 'java' && customStarter
+              ? customStarter
+              : DEFAULT_STARTER_CODE.java,
+        };
+
+        codeDraftsRef.current = drafts;
+        setActiveCodingLang(lang);
+        activeCodingLangRef.current = lang;
+        setCodeValue(drafts[lang]);
+        codeValueRef.current = drafts[lang];
+        setCodingResults(null);
+        codingResultsRef.current = null;
+      } else {
+        setSelectedIndex(null);
+        selectedIndexRef.current = null;
+      }
+    },
+    [getInitialLanguageForQuestion]
+  );
+
+  const handleCodingLanguageChange = useCallback((nextLang: CodingLanguage) => {
+    const prevLang = activeCodingLangRef.current;
+    codeDraftsRef.current[prevLang] = codeValueRef.current;
+    const nextCode = codeDraftsRef.current[nextLang] ?? DEFAULT_STARTER_CODE[nextLang];
+    setActiveCodingLang(nextLang);
+    activeCodingLangRef.current = nextLang;
+    setCodeValue(nextCode);
+    codeValueRef.current = nextCode;
+    setCodingResults(null);
+    codingResultsRef.current = null;
+  }, []);
+
+  const handleResetCodingQuestion = useCallback(
+    (item: PaperItem) => {
+      const lang = activeCodingLangRef.current;
+      const defaultForQuestion = getInitialLanguageForQuestion(item);
+      const resetCode =
+        lang === defaultForQuestion && item.question.starterCode?.trim()
+          ? item.question.starterCode
+          : DEFAULT_STARTER_CODE[lang];
+      codeDraftsRef.current[lang] = resetCode;
+      setCodeValue(resetCode);
+      codeValueRef.current = resetCode;
       setCodingResults(null);
       codingResultsRef.current = null;
-    } else {
-      setSelectedIndex(null);
-      selectedIndexRef.current = null;
-    }
-  }, []);
+    },
+    [getInitialLanguageForQuestion]
+  );
 
   useEffect(() => {
     if (!examId) return;
@@ -223,6 +287,7 @@ export function ActiveExamPage() {
       timedOut: boolean,
       elapsedOverride?: number,
       codingOverride?: {
+        language?: CodingLanguage;
         code: string;
         results: TestCaseResult[];
       }
@@ -237,7 +302,7 @@ export function ActiveExamPage() {
             );
 
       if (q.type === 'coding') {
-        const lang: CodingLanguage = q.language === 'java' ? 'java' : 'python';
+        const lang: CodingLanguage = codingOverride?.language ?? activeCodingLangRef.current;
         const results = codingOverride?.results ?? [];
         const totalTests = q.testCases?.length ?? 0;
         const passedTests = results.filter((r) => r.passed).length;
@@ -323,10 +388,9 @@ export function ActiveExamPage() {
         const curItem = paper[currentIndexRef.current];
         if (curItem.question.type === 'coding') {
           let results = codingResultsRef.current ?? [];
+          const lang = activeCodingLangRef.current;
           // On clean finish or timeout, run full grading if not already graded
           if (status === 'Completed' && (curItem.question.testCases?.length ?? 0) > 0) {
-            const lang: CodingLanguage =
-              curItem.question.language === 'java' ? 'java' : 'python';
             try {
               results = await runTestCases(
                 lang,
@@ -339,6 +403,7 @@ export function ActiveExamPage() {
           }
           finalAnswers.push(
             buildRecordForItem(curItem, null, false, undefined, {
+              language: lang,
               code: codeValueRef.current,
               results,
             })
@@ -403,8 +468,7 @@ export function ActiveExamPage() {
 
       let record: QuestionAnswerRecord;
       if (currentItem.question.type === 'coding') {
-        const lang: CodingLanguage =
-          currentItem.question.language === 'java' ? 'java' : 'python';
+        const lang = activeCodingLangRef.current;
         const allTests = currentItem.question.testCases ?? [];
         let results = codingResultsRef.current ?? [];
 
@@ -431,6 +495,7 @@ export function ActiveExamPage() {
           }
         }
         record = buildRecordForItem(currentItem, null, timedOut, undefined, {
+          language: lang,
           code: codeValueRef.current,
           results,
         });
@@ -488,6 +553,7 @@ export function ActiveExamPage() {
     const newRecords: QuestionAnswerRecord[] = [
       currentItem.question.type === 'coding'
         ? buildRecordForItem(currentItem, null, true, undefined, {
+            language: activeCodingLangRef.current,
             code: codeValueRef.current,
             results: codingResultsRef.current ?? [],
           })
@@ -828,11 +894,19 @@ export function ActiveExamPage() {
                 key={currentItem.question.id}
                 question={currentItem.question}
                 questionNumber={currentIndex + 1}
+                language={activeCodingLang}
+                canSwitchLanguage={
+                  currentItem.question.language === 'both' ||
+                  !currentItem.question.language
+                }
+                onLanguageChange={handleCodingLanguageChange}
                 code={codeValue}
                 onCodeChange={(val) => {
                   setCodeValue(val);
                   codeValueRef.current = val;
+                  codeDraftsRef.current[activeCodingLangRef.current] = val;
                 }}
+                onResetCode={() => handleResetCodingQuestion(currentItem)}
                 testResults={codingResults}
                 onTestResultsChange={(res) => {
                   setCodingResults(res);

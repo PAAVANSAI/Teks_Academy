@@ -8,6 +8,8 @@ export type QuestionType = 'mcq' | 'coding';
 
 export type CodingLanguage = 'python' | 'java';
 
+export type CodingLanguageSetting = CodingLanguage | 'both';
+
 export type ViolationReason =
   | 'Terminated: Tab Switch Detected'
   | 'Terminated: Exited Fullscreen'
@@ -48,7 +50,8 @@ export interface ExamQuestion {
   question: string;
   options: string[];
   correctIndex: number;
-  language?: CodingLanguage;
+  language?: CodingLanguageSetting;
+  defaultLanguage?: CodingLanguage;
   starterCode?: string;
   solutionCode?: string;
   testCases?: CodingTestCase[];

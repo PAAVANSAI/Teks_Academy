@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   CodingLanguage,
+  CodingLanguageSetting,
   CodingTestCase,
   ExamDefinition,
   ExamQuestion,
@@ -77,17 +78,19 @@ function createEmptyQuestion(sectionId: string, defaultTime: number): ExamQuesti
 
 function createEmptyCodingQuestion(
   sectionId: string,
-  language: CodingLanguage = 'python'
+  language: CodingLanguageSetting = 'both'
 ): ExamQuestion {
+  const initialLang: CodingLanguage = language === 'java' ? 'java' : 'python';
   return {
     id: `code_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     sectionId,
     type: 'coding',
     language,
+    defaultLanguage: initialLang,
     question: '',
     options: [],
     correctIndex: 0,
-    starterCode: DEFAULT_STARTER_CODE[language],
+    starterCode: language === 'both' ? '' : DEFAULT_STARTER_CODE[initialLang],
     solutionCode: '',
     testCases: [
       {
@@ -98,7 +101,7 @@ function createEmptyCodingQuestion(
       },
     ],
     timeLimitSeconds: 180,
-    category: language === 'java' ? 'Java Coding' : 'Python Coding',
+    category: 'Coding Problem',
   };
 }
 
@@ -276,7 +279,7 @@ export function SubjectManagerModal({
         : sections[0]?.id ?? initialDefaultSec.id;
     setQuestions((prev) => [
       ...prev,
-      createEmptyCodingQuestion(targetSecId, 'python'),
+      createEmptyCodingQuestion(targetSecId, 'both'),
     ]);
   };
 
@@ -1173,13 +1176,19 @@ export function SubjectManagerModal({
                             onChange={(e) => {
                               const nextType = e.target.value as 'mcq' | 'coding';
                               if (nextType === 'coding') {
-                                const lang: CodingLanguage =
-                                  q.language === 'java' ? 'java' : 'python';
+                                const langSetting: CodingLanguageSetting =
+                                  q.language ?? 'both';
+                                const fallbackLang: CodingLanguage =
+                                  langSetting === 'java' ? 'java' : 'python';
                                 handleQuestionChange(q.id, {
                                   type: 'coding',
-                                  language: lang,
+                                  language: langSetting,
+                                  defaultLanguage: q.defaultLanguage ?? fallbackLang,
                                   starterCode:
-                                    q.starterCode || DEFAULT_STARTER_CODE[lang],
+                                    q.starterCode ||
+                                    (langSetting === 'both'
+                                      ? ''
+                                      : DEFAULT_STARTER_CODE[fallbackLang]),
                                   testCases:
                                     q.testCases && q.testCases.length > 0
                                       ? q.testCases
@@ -1276,21 +1285,29 @@ export function SubjectManagerModal({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <span className="text-xs font-semibold text-slate-700">
-                                Language:
+                                Allowed Language:
                               </span>
                               <select
-                                value={q.language === 'java' ? 'java' : 'python'}
+                                value={q.language ?? 'both'}
                                 onChange={(e) => {
-                                  const nextLang = e.target.value as CodingLanguage;
+                                  const nextLang = e.target.value as CodingLanguageSetting;
                                   handleQuestionChange(q.id, {
                                     language: nextLang,
-                                    starterCode: DEFAULT_STARTER_CODE[nextLang],
+                                    defaultLanguage:
+                                      nextLang === 'java' ? 'java' : 'python',
+                                    starterCode:
+                                      nextLang === 'both'
+                                        ? ''
+                                        : DEFAULT_STARTER_CODE[nextLang],
                                   });
                                 }}
                                 className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-900"
                               >
-                                <option value="python">Python 3 (In-Browser Wasm)</option>
-                                <option value="java">Java 21 (Cloud Compiler)</option>
+                                <option value="both">
+                                  Student Choice (Python 3 or Java 17)
+                                </option>
+                                <option value="python">Python 3 Only (In-Browser)</option>
+                                <option value="java">Java Only (Cloud Compiler)</option>
                               </select>
                             </div>
                           </div>
@@ -1298,7 +1315,7 @@ export function SubjectManagerModal({
                           <div className="grid gap-3 sm:grid-cols-2">
                             <div>
                               <label className="block text-[11px] font-semibold text-slate-600">
-                                Starter Code Template
+                                Starter Code Template (Optional)
                               </label>
                               <textarea
                                 rows={4}
@@ -1308,6 +1325,7 @@ export function SubjectManagerModal({
                                     starterCode: e.target.value,
                                   })
                                 }
+                                placeholder="Leave blank for automatic Python & Java starter templates..."
                                 className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-900 p-2.5 font-mono text-xs text-slate-100"
                               />
                             </div>
