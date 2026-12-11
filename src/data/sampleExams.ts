@@ -115,7 +115,7 @@ export const SAMPLE_EXAMS: ExamDefinition[] = [
     id: 'tcra-assessment',
     title: 'TCRA (Teks Career Readiness Assessment)',
     description:
-      'Real-time Career Readiness Assessment across Python, Java, and AWS. Select your enrolled subject below to begin.',
+      'Real-time Career Readiness Assessment across Python, Java, AWS, and Data Science. Select your enrolled subject below to begin.',
     defaultQuestionTimeSeconds: 60,
     maxQuestionsToServe: null,
     shuffleQuestions: false,
@@ -124,21 +124,6 @@ export const SAMPLE_EXAMS: ExamDefinition[] = [
     endsAt: null,
     isActive: true,
     createdAt: 1735689600000,
-    createdByEmail: 'teksacademyd@gmail.com',
-  },
-  {
-    id: 'ds-practical-assessment',
-    title: 'Data Science Practical Assessment (Colab)',
-    description:
-      'Easy-to-medium Data Science exam with live datasets for pandas, numpy, matplotlib, and seaborn. Trainer: Akshith Kumar.',
-    defaultQuestionTimeSeconds: 60,
-    maxQuestionsToServe: null,
-    shuffleQuestions: false,
-    maxAttemptsPerStudent: null,
-    startsAt: null,
-    endsAt: null,
-    isActive: true,
-    createdAt: 1735689500000,
     createdByEmail: 'teksacademyd@gmail.com',
   },
 ];
@@ -608,7 +593,7 @@ export const SAMPLE_SUBJECTS: SubjectPaper[] = [
   },
   {
     id: 'subj-ds-akshith',
-    examId: 'ds-practical-assessment',
+    examId: 'tcra-assessment',
     subjectName: 'Data Science',
     description:
       'Easy-to-medium Data Cleaning, Exploratory Analysis, and Visualization exam powered by pandas, numpy, matplotlib, and seaborn.',

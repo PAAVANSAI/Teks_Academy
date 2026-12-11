@@ -424,6 +424,12 @@ export async function deleteSubjectPaper(subjectId: string): Promise<void> {
 }
 
 export async function seedSampleExamsToFirestore(): Promise<void> {
+  // Remove superseded separate DS sample exam if previously seeded
+  try {
+    await deleteExam('ds-practical-assessment');
+  } catch {
+    // ignore if absent
+  }
   for (const exam of SAMPLE_EXAMS) {
     await saveExam(exam);
   }
