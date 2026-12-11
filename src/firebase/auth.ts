@@ -1,11 +1,13 @@
 import {
+  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db, isFirebaseConfigured } from './config';
+import { auth, db, getSecondaryAuth, isFirebaseConfigured } from './config';
 import { AdminRole } from '../types/exam';
 
 export interface AdminUser {
@@ -18,6 +20,7 @@ export interface AdminUser {
 
 const DEMO_AUTH_KEY = 'cloudassess_demo_admin_user';
 const DEMO_ROLES_KEY = 'cloudassess_demo_super_admins';
+const DEMO_CUSTOM_FACULTY_KEY = 'cloudassess_demo_custom_faculty_creds';
 
 export interface DemoAccount {
   email: string;
@@ -33,7 +36,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     password: 'admin123',
     displayName: 'Institute Super Admin',
     role: 'super_admin',
-    label: 'Super Admin (Creates Exams)',
+    label: 'Super Admin (Creates Exams & Faculty Logins)',
   },
   {
     email: 'ananya.aws@institute.demo',
@@ -121,7 +124,6 @@ async function resolveFirebaseRole(email: string | null): Promise<AdminRole> {
   const { emails, isConfiguredInStore } = await fetchSuperAdminEmails();
 
   if (!isConfiguredInStore && emails.length === 0) {
-    // Brand-new Firebase project before role config exists: allow first user to bootstrap Super Admin
     return 'super_admin';
   }
 
@@ -143,6 +145,63 @@ function notifyDemoListeners(user: AdminUser | null) {
 
 export function getDemoCredentials() {
   return DEMO_ACCOUNTS[0];
+}
+
+function readDemoCustomFaculty(): DemoAccount[] {
+  try {
+    const raw = localStorage.getItem(DEMO_CUSTOM_FACULTY_KEY);
+    return raw ? (JSON.parse(raw) as DemoAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Creates a new Faculty login account without signing out the Super Admin.
+ */
+export async function createFacultyAuthAccount(
+  email: string,
+  password: string,
+  displayName: string
+): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanName = displayName.trim();
+
+  if (isFirebaseConfigured) {
+    const secondaryAuth = getSecondaryAuth();
+    if (!secondaryAuth) {
+      throw new Error('Firebase Auth is not initialized.');
+    }
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        secondaryAuth,
+        cleanEmail,
+        password
+      );
+      if (cleanName) {
+        await updateProfile(cred.user, { displayName: cleanName });
+      }
+    } finally {
+      await signOut(secondaryAuth).catch(() => {});
+    }
+    return;
+  }
+
+  const existing = [...DEMO_ACCOUNTS, ...readDemoCustomFaculty()];
+  if (existing.some((acc) => acc.email.toLowerCase() === cleanEmail)) {
+    throw new Error(`An account with email "${cleanEmail}" already exists.`);
+  }
+  const updated = [
+    ...readDemoCustomFaculty(),
+    {
+      email: cleanEmail,
+      password,
+      displayName: cleanName || cleanEmail,
+      role: 'faculty' as AdminRole,
+      label: cleanName || cleanEmail,
+    },
+  ];
+  localStorage.setItem(DEMO_CUSTOM_FACULTY_KEY, JSON.stringify(updated));
 }
 
 export function subscribeAdminAuth(callback: AuthListener): () => void {
@@ -185,7 +244,8 @@ export async function loginAdmin(email: string, password: string): Promise<Admin
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const matched = DEMO_ACCOUNTS.find(
+  const allAccounts = [...DEMO_ACCOUNTS, ...readDemoCustomFaculty()];
+  const matched = allAccounts.find(
     (acc) => acc.email.toLowerCase() === normalizedEmail && acc.password === password
   );
 

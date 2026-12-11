@@ -19,6 +19,7 @@ import {
   EnrichedAttempt,
   ExamAttempt,
   ExamDefinition,
+  FacultyAccount,
   SubjectPaper,
 } from '../types/exam';
 import { normalizeExamDefinition, normalizeSubjectPaper } from '../utils/examPaper';
@@ -26,6 +27,7 @@ import { normalizeExamDefinition, normalizeSubjectPaper } from '../utils/examPap
 const DEMO_EXAMS_KEY = 'cloudassess_demo_exams_v2';
 const DEMO_SUBJECTS_KEY = 'cloudassess_demo_subjects_v2';
 const DEMO_ATTEMPTS_KEY = 'cloudassess_demo_attempts_v2';
+const DEMO_FACULTY_DIR_KEY = 'cloudassess_demo_faculty_dir_v1';
 const LOCAL_ATTEMPT_LOCKS_KEY = 'cloudassess_attempt_locks_v2';
 const PENDING_ATTEMPT_KEY = 'cloudassess_pending_attempt_backup';
 const SYNC_CHANNEL_NAME = 'cloudassess_realtime_sync_v2';
@@ -40,6 +42,7 @@ let cachedLobbyData: {
 const examListeners = new Set<(exams: ExamDefinition[]) => void>();
 const subjectListeners = new Set<(subjects: SubjectPaper[]) => void>();
 const attemptListeners = new Set<(attempts: ExamAttempt[]) => void>();
+const facultyListeners = new Set<(accounts: FacultyAccount[]) => void>();
 
 let broadcastChannel: BroadcastChannel | null = null;
 if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -588,6 +591,67 @@ export async function deleteAttempt(attemptId: string): Promise<void> {
 
   const current = readDemoAttempts();
   writeDemoAttempts(current.filter((a) => a.id !== attemptId));
+}
+
+function readDemoFacultyAccounts(): FacultyAccount[] {
+  try {
+    const raw = localStorage.getItem(DEMO_FACULTY_DIR_KEY);
+    return raw ? (JSON.parse(raw) as FacultyAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeFacultyAccounts(
+  callback: (accounts: FacultyAccount[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  if (isFirebaseConfigured && db) {
+    const q = query(collection(db, 'facultyAccounts'), orderBy('createdAt', 'desc'));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const list: FacultyAccount[] = snapshot.docs.map((d) => ({
+          ...(d.data() as Omit<FacultyAccount, 'id'>),
+          id: d.id,
+        }));
+        callback(list);
+      },
+      (err) => {
+        onError?.(err);
+      }
+    );
+  }
+
+  facultyListeners.add(callback);
+  callback(readDemoFacultyAccounts());
+  return () => {
+    facultyListeners.delete(callback);
+  };
+}
+
+export async function saveFacultyAccount(account: FacultyAccount): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    const { id, ...rest } = account;
+    await setDoc(doc(db, 'facultyAccounts', id), rest);
+    return;
+  }
+
+  const current = readDemoFacultyAccounts();
+  const updated = [account, ...current.filter((a) => a.id !== account.id)];
+  localStorage.setItem(DEMO_FACULTY_DIR_KEY, JSON.stringify(updated));
+  facultyListeners.forEach((cb) => cb(updated));
+}
+
+export async function deleteFacultyAccount(accountId: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'facultyAccounts', accountId));
+    return;
+  }
+
+  const updated = readDemoFacultyAccounts().filter((a) => a.id !== accountId);
+  localStorage.setItem(DEMO_FACULTY_DIR_KEY, JSON.stringify(updated));
+  facultyListeners.forEach((cb) => cb(updated));
 }
 
 export function enrichAttemptsWithCounts(attempts: ExamAttempt[]): EnrichedAttempt[] {

@@ -113,6 +113,15 @@ export interface ExamAttempt {
   answers: QuestionAnswerRecord[];
 }
 
+export interface FacultyAccount {
+  id: string;
+  name: string;
+  email: string;
+  subjectHint?: string;
+  createdAt: number;
+  createdBy?: string;
+}
+
 export interface EnrichedAttempt extends ExamAttempt {
   attemptNumberForCandidate: number;
   totalAttemptsByCandidate: number;

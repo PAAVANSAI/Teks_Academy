@@ -35,6 +35,12 @@ service cloud.firestore {
       allow create, update, delete: if isSignedIn() && (!hasRoleConfig() || isSuperAdmin());
     }
 
+    // Faculty directory created by Super Admin:
+    match /facultyAccounts/{facultyId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && (!hasRoleConfig() || isSuperAdmin());
+    }
+
     // Per-Faculty Subject Question Papers:
     // Students can read active subject papers.
     // Faculties can create/manage their own subject papers; Super Admins can manage any.

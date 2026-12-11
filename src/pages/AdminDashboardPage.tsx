@@ -20,6 +20,7 @@ import {
   BookOpen,
   GraduationCap,
   CalendarClock,
+  UserPlus,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { MetricCard } from '../components/MetricCard';
@@ -34,6 +35,7 @@ import { SubjectManagerModal } from '../components/SubjectManagerModal';
 import { AnalyticsCharts } from '../components/AnalyticsCharts';
 import {
   AdminUser,
+  createFacultyAuthAccount,
   DEMO_ACCOUNTS,
   fetchSuperAdminEmails,
   loginAdmin,
@@ -45,19 +47,23 @@ import { isFirebaseConfigured } from '../firebase/config';
 import {
   deleteAttempt,
   deleteExam,
+  deleteFacultyAccount,
   deleteSubjectPaper,
   enrichAttemptsWithCounts,
   saveExam,
+  saveFacultyAccount,
   saveSubjectPaper,
   seedSampleExamsToFirestore,
   subscribeAttempts,
   subscribeExams,
+  subscribeFacultyAccounts,
   subscribeSubjects,
 } from '../firebase/examService';
 import {
   EnrichedAttempt,
   ExamAttempt,
   ExamDefinition,
+  FacultyAccount,
   SubjectPaper,
 } from '../types/exam';
 import {
@@ -71,7 +77,7 @@ import {
   exportMarksSummaryExcel,
 } from '../utils/excelExport';
 
-type AdminTab = 'analytics' | 'subjects' | 'exams';
+type AdminTab = 'analytics' | 'subjects' | 'exams' | 'faculties';
 
 export function AdminDashboardPage() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
@@ -112,11 +118,22 @@ export function AdminDashboardPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
 
-  // Super Admin role management state
+  // Super Admin role & faculty account creation state
   const [superAdminEmails, setSuperAdminEmails] = useState<string[]>([]);
   const [isRolesLockedInStore, setIsRolesLockedInStore] = useState(false);
   const [newAdminEmailInput, setNewAdminEmailInput] = useState('');
   const [savingRoles, setSavingRoles] = useState(false);
+
+  const [facultyAccounts, setFacultyAccounts] = useState<FacultyAccount[]>([]);
+  const [facName, setFacName] = useState('');
+  const [facEmail, setFacEmail] = useState('');
+  const [facPassword, setFacPassword] = useState('');
+  const [facSubjectHint, setFacSubjectHint] = useState('');
+  const [creatingFaculty, setCreatingFaculty] = useState(false);
+  const [facultyMsg, setFacultyMsg] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeAdminAuth((user) => {
@@ -164,10 +181,16 @@ export function AdminDashboardPage() {
       (err) => setDataError(`Subjects listener error: ${err.message}`)
     );
 
+    const unsubFaculties =
+      adminUser.role === 'super_admin'
+        ? subscribeFacultyAccounts((list) => setFacultyAccounts(list))
+        : () => {};
+
     return () => {
       unsubAttempts();
       unsubExams();
       unsubSubjects();
+      unsubFaculties();
     };
   }, [adminUser]);
 
@@ -315,6 +338,56 @@ export function AdminDashboardPage() {
       setIsRolesLockedInStore(true);
     } finally {
       setSavingRoles(false);
+    }
+  };
+
+  const handleCreateFaculty = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFacultyMsg(null);
+
+    const cleanName = facName.trim();
+    const cleanEmail = facEmail.trim().toLowerCase();
+    if (!cleanName || !cleanEmail) {
+      setFacultyMsg({ type: 'error', text: 'Faculty Name and Email are required.' });
+      return;
+    }
+    if (facPassword.length < 6) {
+      setFacultyMsg({
+        type: 'error',
+        text: 'Password must be at least 6 characters (Firebase requirement).',
+      });
+      return;
+    }
+
+    setCreatingFaculty(true);
+    try {
+      await createFacultyAuthAccount(cleanEmail, facPassword, cleanName);
+      const id = cleanEmail.replace(/[^a-z0-9]/g, '_');
+      await saveFacultyAccount({
+        id,
+        name: cleanName,
+        email: cleanEmail,
+        subjectHint: facSubjectHint.trim(),
+        createdAt: Date.now(),
+        createdBy: adminUser?.email ?? undefined,
+      });
+
+      setFacultyMsg({
+        type: 'success',
+        text: `Created Faculty login for ${cleanName} (${cleanEmail}). They can now sign in at ${window.location.origin}/faculty.`,
+      });
+      setFacName('');
+      setFacEmail('');
+      setFacPassword('');
+      setFacSubjectHint('');
+    } catch (err) {
+      setFacultyMsg({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'Unable to create faculty account.',
+      });
+    } finally {
+      setCreatingFaculty(false);
     }
   };
 
@@ -550,6 +623,26 @@ export function AdminDashboardPage() {
             >
               Shared Exam Events ({exams.length})
               {activeTab === 'exams' && (
+                <motion.div
+                  layoutId="adminTabUnderline"
+                  className="absolute inset-x-0 bottom-0 h-0.5 bg-slate-900"
+                />
+              )}
+            </button>
+          )}
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('faculties')}
+              className={`relative whitespace-nowrap px-4 py-2.5 text-sm font-semibold transition-colors ${
+                activeTab === 'faculties'
+                  ? 'text-slate-900'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Faculty Credentials ({facultyAccounts.length})
+              {activeTab === 'faculties' && (
                 <motion.div
                   layoutId="adminTabUnderline"
                   className="absolute inset-x-0 bottom-0 h-0.5 bg-slate-900"
@@ -1067,6 +1160,183 @@ export function AdminDashboardPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* TAB 4: FACULTY CREDENTIALS MANAGEMENT (SUPER ADMIN) */}
+        {activeTab === 'faculties' && isSuperAdmin && (
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={handleCreateFaculty}
+              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4 lg:col-span-5"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
+                  <UserPlus className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Create Faculty Login
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Create email & password credentials directly—without leaving this dashboard.
+                  </p>
+                </div>
+              </div>
+
+              {facultyMsg && (
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                    facultyMsg.type === 'success'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  {facultyMsg.text}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Faculty Full Name <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={facName}
+                  onChange={(e) => setFacName(e.target.value)}
+                  placeholder="e.g. Prof. Meera Nair"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Subject / Department Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={facSubjectHint}
+                  onChange={(e) => setFacSubjectHint(e.target.value)}
+                  placeholder="e.g. AWS Cloud & DevOps"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Faculty Login Email <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={facEmail}
+                  onChange={(e) => setFacEmail(e.target.value)}
+                  placeholder="meera.faculty@teksacademy.com"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Temporary Password (min 6 chars) <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={facPassword}
+                  onChange={(e) => setFacPassword(e.target.value)}
+                  placeholder="e.g. Faculty@2026"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm text-slate-900"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingFaculty}
+                className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {creatingFaculty ? 'Creating Faculty Account...' : 'Create Faculty Account'}
+              </button>
+            </form>
+
+            <div className="space-y-3 lg:col-span-7">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Registered Faculty Accounts ({facultyAccounts.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyUrl('faculty-portal-url', `${window.location.origin}/faculty`)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {copiedId === 'faculty-portal-url' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      Copied Faculty Login URL
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy Faculty Login URL
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {facultyAccounts.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+                  <p className="text-sm font-semibold text-slate-800">
+                    No faculty credentials created yet.
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Use the form on the left to generate login credentials for each faculty member.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {facultyAccounts.map((fac) => (
+                    <div
+                      key={fac.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-slate-900">{fac.name}</p>
+                          {fac.subjectHint && (
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                              {fac.subjectHint}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 font-mono text-xs text-slate-600">
+                          {fac.email}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Remove "${fac.name}" from the directory list?`
+                            )
+                          ) {
+                            void deleteFacultyAccount(fac.id);
+                          }
+                        }}
+                        className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
