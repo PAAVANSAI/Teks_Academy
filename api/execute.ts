@@ -137,21 +137,26 @@ export default async function handler(
     const preparedCode =
       language === 'java' ? code.replace(/\bpublic\s+class\s+/g, 'class ') : code;
 
-    const wRes = await fetch('https://wandbox.org/api/compile.json', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        compiler,
-        code: preparedCode,
-        stdin,
-      }),
-    });
+    let wRes: Response | null = null;
+    for (let retry = 0; retry < 3; retry++) {
+      wRes = await fetch('https://wandbox.org/api/compile.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          compiler,
+          code: preparedCode,
+          stdin,
+        }),
+      });
+      if (wRes.status !== 429 && wRes.status !== 503) break;
+      await new Promise((r) => setTimeout(r, 400 + Math.floor(Math.random() * 500)));
+    }
 
-    if (!wRes.ok) {
-      const errText = await wRes.text();
+    if (!wRes || !wRes.ok) {
+      const errText = wRes ? await wRes.text() : 'No response';
       res.status(502).json({
-        error: `Compiler returned ${wRes.status}: ${errText.slice(0, 200)}`,
+        error: `Compiler returned ${wRes?.status ?? 502}: ${errText.slice(0, 200)}`,
       });
       return;
     }

@@ -254,7 +254,7 @@ export function ActiveExamPage() {
           correctIndex: 0,
           codingLanguage: lang,
           submittedCode: codingOverride?.code ?? '',
-          solutionCode: q.solutionCode,
+          ...(q.solutionCode ? { solutionCode: q.solutionCode } : {}),
           passedTests,
           totalTests,
           testResults: results,
@@ -364,13 +364,18 @@ export function ActiveExamPage() {
 
       sessionStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
 
+      const resolvedSubjectId = subject?.id ?? session.subjectId;
+      const resolvedSubjectName = subject?.subjectName ?? session.subjectName;
+      const resolvedFacultyName = subject?.facultyName ?? session.facultyName;
+      const resolvedFacultyEmail = subject?.facultyEmail ?? session.facultyEmail;
+
       await persistAttempt({
         examId: activeExam.id,
         examTitle: activeExam.title,
-        subjectId: subject?.id ?? session.subjectId,
-        subjectName: subject?.subjectName ?? session.subjectName,
-        facultyName: subject?.facultyName ?? session.facultyName,
-        facultyEmail: subject?.facultyEmail ?? session.facultyEmail,
+        ...(resolvedSubjectId ? { subjectId: resolvedSubjectId } : {}),
+        ...(resolvedSubjectName ? { subjectName: resolvedSubjectName } : {}),
+        ...(resolvedFacultyName ? { facultyName: resolvedFacultyName } : {}),
+        ...(resolvedFacultyEmail ? { facultyEmail: resolvedFacultyEmail } : {}),
         candidateName: session.candidateName,
         candidateEmail: session.candidateEmail,
         candidateMetadata: session.candidateMetadata ?? {},
@@ -406,7 +411,21 @@ export function ActiveExamPage() {
         if (allTests.length > 0 && !timedOut) {
           setGradingCode(true);
           try {
-            results = await runTestCases(lang, codeValueRef.current, allTests);
+            const cachedById = new Map(
+              (codingResultsRef.current ?? []).map((r) => [r.testCaseId, r])
+            );
+            const missingTests = allTests.filter((tc) => !cachedById.has(tc.id));
+            if (missingTests.length === 0 && (codingResultsRef.current?.length ?? 0) > 0) {
+              results = codingResultsRef.current!;
+            } else if (missingTests.length < allTests.length && cachedById.size > 0) {
+              const newlyRun = await runTestCases(lang, codeValueRef.current, missingTests);
+              const newMap = new Map(newlyRun.map((r) => [r.testCaseId, r]));
+              results = allTests.map(
+                (tc) => cachedById.get(tc.id) ?? newMap.get(tc.id)!
+              );
+            } else {
+              results = await runTestCases(lang, codeValueRef.current, allTests);
+            }
           } finally {
             setGradingCode(false);
           }

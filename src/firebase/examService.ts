@@ -342,18 +342,39 @@ export function subscribeSubjects(
   };
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        result[key] = stripUndefinedDeep(val);
+      }
+    }
+    return result as T;
+  }
+  return value;
+}
+
 export async function saveExam(exam: ExamDefinition): Promise<void> {
   cachedLobbyData = null;
+  const cleanExam = stripUndefinedDeep(exam);
   if (isFirebaseConfigured && db) {
-    const { id, ...rest } = exam;
+    const { id, ...rest } = cleanExam;
     await setDoc(doc(db, 'exams', id), rest);
     return;
   }
 
   const current = readDemoExams();
-  const idx = current.findIndex((e) => e.id === exam.id);
+  const idx = current.findIndex((e) => e.id === cleanExam.id);
   const updated =
-    idx >= 0 ? current.map((e) => (e.id === exam.id ? exam : e)) : [exam, ...current];
+    idx >= 0
+      ? current.map((e) => (e.id === cleanExam.id ? cleanExam : e))
+      : [cleanExam, ...current];
   writeDemoExams(updated);
 }
 
@@ -370,18 +391,19 @@ export async function deleteExam(examId: string): Promise<void> {
 
 export async function saveSubjectPaper(subject: SubjectPaper): Promise<void> {
   cachedLobbyData = null;
+  const cleanSubject = stripUndefinedDeep(subject);
   if (isFirebaseConfigured && db) {
-    const { id, ...rest } = subject;
+    const { id, ...rest } = cleanSubject;
     await setDoc(doc(db, 'examSubjects', id), rest);
     return;
   }
 
   const current = readDemoSubjects();
-  const idx = current.findIndex((s) => s.id === subject.id);
+  const idx = current.findIndex((s) => s.id === cleanSubject.id);
   const updated =
     idx >= 0
-      ? current.map((s) => (s.id === subject.id ? subject : s))
-      : [...current, subject];
+      ? current.map((s) => (s.id === cleanSubject.id ? cleanSubject : s))
+      : [...current, cleanSubject];
   writeDemoSubjects(updated);
 }
 
@@ -426,8 +448,9 @@ export function clearPendingAttemptBackup(): void {
 export async function submitExamAttempt(
   attempt: Omit<ExamAttempt, 'id'>
 ): Promise<ExamAttempt> {
+  const cleanAttempt = stripUndefinedDeep(attempt);
   try {
-    sessionStorage.setItem(PENDING_ATTEMPT_KEY, JSON.stringify(attempt));
+    sessionStorage.setItem(PENDING_ATTEMPT_KEY, JSON.stringify(cleanAttempt));
   } catch {
     // Ignore storage quota errors
   }
@@ -438,10 +461,10 @@ export async function submitExamAttempt(
 
     for (let attemptIdx = 0; attemptIdx <= retryDelays.length; attemptIdx++) {
       try {
-        const docRef = await addDoc(collection(db, 'attempts'), attempt);
+        const docRef = await addDoc(collection(db, 'attempts'), cleanAttempt);
         clearPendingAttemptBackup();
         return {
-          ...attempt,
+          ...cleanAttempt,
           id: docRef.id,
         };
       } catch (err) {
@@ -458,7 +481,7 @@ export async function submitExamAttempt(
   }
 
   const newAttempt: ExamAttempt = {
-    ...attempt,
+    ...cleanAttempt,
     id: `attempt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
   };
   const current = readDemoAttempts();
@@ -631,14 +654,15 @@ export function subscribeFacultyAccounts(
 }
 
 export async function saveFacultyAccount(account: FacultyAccount): Promise<void> {
+  const cleanAccount = stripUndefinedDeep(account);
   if (isFirebaseConfigured && db) {
-    const { id, ...rest } = account;
+    const { id, ...rest } = cleanAccount;
     await setDoc(doc(db, 'facultyAccounts', id), rest);
     return;
   }
 
   const current = readDemoFacultyAccounts();
-  const updated = [account, ...current.filter((a) => a.id !== account.id)];
+  const updated = [cleanAccount, ...current.filter((a) => a.id !== cleanAccount.id)];
   localStorage.setItem(DEMO_FACULTY_DIR_KEY, JSON.stringify(updated));
   facultyListeners.forEach((cb) => cb(updated));
 }

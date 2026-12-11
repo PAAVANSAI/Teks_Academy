@@ -188,7 +188,7 @@ export async function runTestCases(
         input: tc.input,
         expectedOutput: tc.expectedOutput,
         actualOutput: exec.stdout,
-        error: errText ? errText.trim() : undefined,
+        ...(errText ? { error: errText.trim() } : {}),
       });
 
       // If compilation failed on Java, no need to re-compile remaining test cases
