@@ -35,10 +35,16 @@ export function ExamCompletionScreen({
   const [showAnswerKey, setShowAnswerKey] = useState(true);
   const [printMode, setPrintMode] = useState<'full' | 'scorecard'>('full');
 
-  const answeredCount = attempt.answers.filter((a) => a.selectedIndex !== null).length;
+  const answeredCount = attempt.answers.filter((a) =>
+    a.questionType === 'coding'
+      ? Boolean(a.submittedCode?.trim())
+      : a.selectedIndex !== null
+  ).length;
   const correctCount = attempt.answers.filter((a) => a.isCorrect).length;
-  const wrongCount = attempt.answers.filter(
-    (a) => a.selectedIndex !== null && !a.isCorrect
+  const wrongCount = attempt.answers.filter((a) =>
+    a.questionType === 'coding'
+      ? Boolean(a.submittedCode?.trim()) && !a.isCorrect
+      : a.selectedIndex !== null && !a.isCorrect
   ).length;
   const unansweredCount = attempt.totalQuestions - answeredCount;
 
@@ -314,7 +320,10 @@ export function ExamCompletionScreen({
           {showAnswerKey && (
             <div className="mt-5 space-y-4">
               {attempt.answers.map((ans, idx) => {
-                const unanswered = ans.selectedIndex === null;
+                const isCoding = ans.questionType === 'coding';
+                const unanswered = isCoding
+                  ? !ans.submittedCode?.trim()
+                  : ans.selectedIndex === null;
                 return (
                   <div
                     key={`${ans.questionId}-${idx}`}
@@ -353,58 +362,89 @@ export function ExamCompletionScreen({
                       </span>
                     </div>
 
-                    <p className="mt-2.5 text-sm font-semibold leading-relaxed text-slate-900">
+                    <p className="mt-2.5 whitespace-pre-wrap text-sm font-semibold leading-relaxed text-slate-900">
                       {ans.questionText}
                     </p>
 
-                    <div className="mt-3 space-y-1.5">
-                      {ans.options.map((opt, optIdx) => {
-                        const isYourChoice = ans.selectedIndex === optIdx;
-                        const isAnswerKey = ans.correctIndex === optIdx;
-
-                        let rowClass = 'border-slate-100 bg-slate-50 text-slate-700';
-                        if (isAnswerKey) {
-                          rowClass =
-                            'border-emerald-300 bg-emerald-50 text-emerald-950 font-medium';
-                        } else if (isYourChoice && !ans.isCorrect) {
-                          rowClass =
-                            'border-rose-300 bg-rose-50 text-rose-950 font-medium';
-                        }
-
-                        return (
-                          <div
-                            key={optIdx}
-                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${rowClass}`}
-                          >
-                            <span>
-                              <strong className="mr-2 font-mono">
-                                {OPTION_LABELS[optIdx] ?? optIdx + 1}.
-                              </strong>
-                              {opt}
+                    {isCoding ? (
+                      <div className="mt-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                            {ans.codingLanguage === 'java' ? 'Java 15' : 'Python 3'}
+                          </span>
+                          <span className="font-mono font-semibold text-slate-700">
+                            Passed {ans.passedTests ?? 0} / {ans.totalTests ?? 0} test cases
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            Your Submitted Code
+                          </span>
+                          <pre className="mt-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-900 p-3 font-mono text-[11px] text-slate-100">
+                            {ans.submittedCode || '// No code submitted'}
+                          </pre>
+                        </div>
+                        {ans.solutionCode && (
+                          <div>
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                              Official Answer Key Solution
                             </span>
-
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {isYourChoice && (
-                                <span
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                                    ans.isCorrect
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-rose-100 text-rose-800'
-                                  }`}
-                                >
-                                  Your Answer
-                                </span>
-                              )}
-                              {isAnswerKey && (
-                                <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">
-                                  Answer Key
-                                </span>
-                              )}
-                            </div>
+                            <pre className="mt-1 overflow-x-auto rounded-lg border border-emerald-200 bg-emerald-50 p-3 font-mono text-[11px] text-emerald-950">
+                              {ans.solutionCode}
+                            </pre>
                           </div>
-                        );
-                      })}
-                    </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-3 space-y-1.5">
+                        {ans.options.map((opt, optIdx) => {
+                          const isYourChoice = ans.selectedIndex === optIdx;
+                          const isAnswerKey = ans.correctIndex === optIdx;
+
+                          let rowClass = 'border-slate-100 bg-slate-50 text-slate-700';
+                          if (isAnswerKey) {
+                            rowClass =
+                              'border-emerald-300 bg-emerald-50 text-emerald-950 font-medium';
+                          } else if (isYourChoice && !ans.isCorrect) {
+                            rowClass =
+                              'border-rose-300 bg-rose-50 text-rose-950 font-medium';
+                          }
+
+                          return (
+                            <div
+                              key={optIdx}
+                              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${rowClass}`}
+                            >
+                              <span>
+                                <strong className="mr-2 font-mono">
+                                  {OPTION_LABELS[optIdx] ?? optIdx + 1}.
+                                </strong>
+                                {opt}
+                              </span>
+
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {isYourChoice && (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                      ans.isCorrect
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-rose-100 text-rose-800'
+                                    }`}
+                                  >
+                                    Your Answer
+                                  </span>
+                                )}
+                                {isAnswerKey && (
+                                  <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">
+                                    Answer Key
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}

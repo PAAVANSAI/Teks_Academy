@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   CheckCheck,
   Layers,
+  Loader2,
   RefreshCw,
   Shield,
   Timer,
@@ -21,14 +22,23 @@ import {
   buildCandidatePaperForSubject,
   PaperItem,
 } from '../utils/examPaper';
+import { DEFAULT_STARTER_CODE, runTestCases } from '../utils/codeRunner';
 import { formatDurationMMSS } from '../utils/formatters';
 import {
+  CodingLanguage,
   ExamAttempt,
   ExamDefinition,
   QuestionAnswerRecord,
   SubjectPaper,
   SubmissionStatus,
+  TestCaseResult,
 } from '../types/exam';
+
+const CodingConsoleCard = lazy(() =>
+  import('../components/CodingConsoleCard').then((m) => ({
+    default: m.CodingConsoleCard,
+  }))
+);
 
 interface CandidateSessionState {
   examId: string;
@@ -68,6 +78,12 @@ export function ActiveExamPage() {
   const [paperItems, setPaperItems] = useState<PaperItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+
+  // Coding question state
+  const [codeValue, setCodeValue] = useState<string>('');
+  const [codingResults, setCodingResults] = useState<TestCaseResult[] | null>(null);
+  const [gradingCode, setGradingCode] = useState(false);
+
   const [timeLeft, setTimeLeft] = useState<number>(60);
   const [sectionTimeLeft, setSectionTimeLeft] = useState<number | null>(null);
   const [sectionBanner, setSectionBanner] = useState<string | null>(null);
@@ -85,6 +101,8 @@ export function ActiveExamPage() {
   const paperRef = useRef<PaperItem[]>([]);
   const currentIndexRef = useRef(0);
   const selectedIndexRef = useRef<number | null>(null);
+  const codeValueRef = useRef<string>('');
+  const codingResultsRef = useRef<TestCaseResult[] | null>(null);
   const questionDeadlineRef = useRef<number>(Date.now() + 60_000);
   const sectionDeadlineRef = useRef<number | null>(null);
   const timeLeftRef = useRef<number>(60);
@@ -98,8 +116,9 @@ export function ActiveExamPage() {
   paperRef.current = paperItems;
   currentIndexRef.current = currentIndex;
   selectedIndexRef.current = selectedIndex;
+  codeValueRef.current = codeValue;
+  codingResultsRef.current = codingResults;
 
-  // Redirect if accessed directly without candidate registration
   useEffect(() => {
     if (!session) {
       navigate(examId ? `/exam/${examId}` : '/', { replace: true });
@@ -113,7 +132,21 @@ export function ActiveExamPage() {
     }, 2800);
   }, []);
 
-  // Load exam + selected subject once (avoids 600+ concurrent onSnapshot listeners)
+  const initQuestionState = useCallback((item: PaperItem) => {
+    if (item.question.type === 'coding') {
+      const lang: CodingLanguage =
+        item.question.language === 'java' ? 'java' : 'python';
+      const starter = item.question.starterCode ?? DEFAULT_STARTER_CODE[lang];
+      setCodeValue(starter);
+      codeValueRef.current = starter;
+      setCodingResults(null);
+      codingResultsRef.current = null;
+    } else {
+      setSelectedIndex(null);
+      selectedIndexRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     if (!examId) return;
     let cancelled = false;
@@ -160,6 +193,7 @@ export function ActiveExamPage() {
         setSubject(foundSubject);
         setPaperItems(resolvedPaper);
         paperRef.current = resolvedPaper;
+        initQuestionState(resolvedPaper[0]);
         timeLeftRef.current = firstQTime;
         sectionTimeLeftRef.current = firstSecTime;
         questionDeadlineRef.current = now + firstQTime * 1000;
@@ -180,14 +214,18 @@ export function ActiveExamPage() {
     return () => {
       cancelled = true;
     };
-  }, [examId, session?.subjectId]);
+  }, [examId, session?.subjectId, initQuestionState]);
 
   const buildRecordForItem = useCallback(
     (
       item: PaperItem,
       chosen: number | null,
       timedOut: boolean,
-      elapsedOverride?: number
+      elapsedOverride?: number,
+      codingOverride?: {
+        code: string;
+        results: TestCaseResult[];
+      }
     ): QuestionAnswerRecord => {
       const q = item.question;
       const elapsed =
@@ -198,8 +236,39 @@ export function ActiveExamPage() {
               Math.max(1, Math.round((Date.now() - questionStartRef.current) / 1000))
             );
 
+      if (q.type === 'coding') {
+        const lang: CodingLanguage = q.language === 'java' ? 'java' : 'python';
+        const results = codingOverride?.results ?? [];
+        const totalTests = q.testCases?.length ?? 0;
+        const passedTests = results.filter((r) => r.passed).length;
+        const allPassed = totalTests > 0 && passedTests === totalTests;
+
+        return {
+          questionId: q.id,
+          questionType: 'coding',
+          sectionId: item.section.id,
+          sectionTitle: item.section.title,
+          questionText: q.question,
+          options: [],
+          selectedIndex: null,
+          correctIndex: 0,
+          codingLanguage: lang,
+          submittedCode: codingOverride?.code ?? '',
+          solutionCode: q.solutionCode,
+          passedTests,
+          totalTests,
+          testResults: results,
+          isCorrect: allPassed,
+          timeSpentSeconds:
+            timedOut && elapsedOverride === undefined ? q.timeLimitSeconds : elapsed,
+          timeLimitSeconds: q.timeLimitSeconds,
+          timedOut,
+        };
+      }
+
       return {
         questionId: q.id,
+        questionType: 'mcq',
         sectionId: item.section.id,
         sectionTitle: item.section.title,
         questionText: q.question,
@@ -251,13 +320,34 @@ export function ActiveExamPage() {
         finalAnswers.length <= currentIndexRef.current &&
         paper[currentIndexRef.current]
       ) {
-        finalAnswers.push(
-          buildRecordForItem(
-            paper[currentIndexRef.current],
-            selectedIndexRef.current,
-            false
-          )
-        );
+        const curItem = paper[currentIndexRef.current];
+        if (curItem.question.type === 'coding') {
+          let results = codingResultsRef.current ?? [];
+          // On clean finish or timeout, run full grading if not already graded
+          if (status === 'Completed' && (curItem.question.testCases?.length ?? 0) > 0) {
+            const lang: CodingLanguage =
+              curItem.question.language === 'java' ? 'java' : 'python';
+            try {
+              results = await runTestCases(
+                lang,
+                codeValueRef.current,
+                curItem.question.testCases ?? []
+              );
+            } catch {
+              // keep cached results
+            }
+          }
+          finalAnswers.push(
+            buildRecordForItem(curItem, null, false, undefined, {
+              code: codeValueRef.current,
+              results,
+            })
+          );
+        } else {
+          finalAnswers.push(
+            buildRecordForItem(curItem, selectedIndexRef.current, false)
+          );
+        }
       }
 
       for (let i = finalAnswers.length; i < paper.length; i++) {
@@ -294,23 +384,46 @@ export function ActiveExamPage() {
         answers: finalAnswers,
       });
     },
-    [buildRecordForItem, persistAttempt, session]
+    [buildRecordForItem, persistAttempt, session, subject]
   );
 
   const handleAdvanceQuestion = useCallback(
-    (timedOut: boolean) => {
+    async (timedOut: boolean) => {
       const paper = paperRef.current;
-      if (!paper.length || hasSubmittedRef.current) return;
+      if (!paper.length || hasSubmittedRef.current || gradingCode) return;
 
       const idx = currentIndexRef.current;
       const currentItem = paper[idx];
       if (!currentItem) return;
 
-      const record = buildRecordForItem(
-        currentItem,
-        selectedIndexRef.current,
-        timedOut
-      );
+      let record: QuestionAnswerRecord;
+      if (currentItem.question.type === 'coding') {
+        const lang: CodingLanguage =
+          currentItem.question.language === 'java' ? 'java' : 'python';
+        const allTests = currentItem.question.testCases ?? [];
+        let results = codingResultsRef.current ?? [];
+
+        if (allTests.length > 0 && !timedOut) {
+          setGradingCode(true);
+          try {
+            results = await runTestCases(lang, codeValueRef.current, allTests);
+          } finally {
+            setGradingCode(false);
+          }
+        }
+        record = buildRecordForItem(currentItem, null, timedOut, undefined, {
+          code: codeValueRef.current,
+          results,
+        });
+      } else {
+        record = buildRecordForItem(
+          currentItem,
+          selectedIndexRef.current,
+          timedOut
+        );
+      }
+
+      if (hasSubmittedRef.current) return;
       answersRef.current = [...answersRef.current, record];
 
       const nextIndex = idx + 1;
@@ -324,8 +437,7 @@ export function ActiveExamPage() {
       const now = Date.now();
       const nextQTime = nextItem.question.timeLimitSeconds;
 
-      setSelectedIndex(null);
-      selectedIndexRef.current = null;
+      initQuestionState(nextItem);
       setCurrentIndex(nextIndex);
       currentIndexRef.current = nextIndex;
       timeLeftRef.current = nextQTime;
@@ -342,7 +454,7 @@ export function ActiveExamPage() {
       }
       questionStartRef.current = now;
     },
-    [buildRecordForItem, finalizeExam, showSectionToast]
+    [buildRecordForItem, finalizeExam, gradingCode, initQuestionState, showSectionToast]
   );
 
   const handleSectionTimeout = useCallback(() => {
@@ -355,7 +467,12 @@ export function ActiveExamPage() {
 
     const activeSectionId = currentItem.section.id;
     const newRecords: QuestionAnswerRecord[] = [
-      buildRecordForItem(currentItem, selectedIndexRef.current, true),
+      currentItem.question.type === 'coding'
+        ? buildRecordForItem(currentItem, null, true, undefined, {
+            code: codeValueRef.current,
+            results: codingResultsRef.current ?? [],
+          })
+        : buildRecordForItem(currentItem, selectedIndexRef.current, true),
     ];
 
     let nextSectionFirstIdx = -1;
@@ -380,8 +497,7 @@ export function ActiveExamPage() {
     const nextQTime = nextItem.question.timeLimitSeconds;
     const nextSecTime = nextItem.section.sectionTimeLimitSeconds;
 
-    setSelectedIndex(null);
-    selectedIndexRef.current = null;
+    initQuestionState(nextItem);
     setCurrentIndex(nextSectionFirstIdx);
     currentIndexRef.current = nextSectionFirstIdx;
     timeLeftRef.current = nextQTime;
@@ -393,7 +509,7 @@ export function ActiveExamPage() {
     setSectionTimeLeft(nextSecTime);
     questionStartRef.current = now;
     showSectionToast(nextItem.section.title);
-  }, [buildRecordForItem, finalizeExam, showSectionToast]);
+  }, [buildRecordForItem, finalizeExam, initQuestionState, showSectionToast]);
 
   const handleViolation = useCallback(
     (reason: string) => {
@@ -416,7 +532,6 @@ export function ActiveExamPage() {
     onViolation: handleViolation,
   });
 
-  // Drift-free timestamp countdown loop (checks every 250ms, updates state only on integer change)
   const advanceRef = useRef(handleAdvanceQuestion);
   advanceRef.current = handleAdvanceQuestion;
   const sectionTimeoutRef = useRef(handleSectionTimeout);
@@ -425,9 +540,17 @@ export function ActiveExamPage() {
   const currentItem = paperItems[currentIndex];
   const activeSectionId = currentItem?.section.id ?? '';
   const hasSectionTimer = currentItem?.section.sectionTimeLimitSeconds !== null;
+  const isCodingQuestion = currentItem?.question.type === 'coding';
 
   useEffect(() => {
-    if (!exam || !paperItems.length || completedAttempt || submitting || pendingRetryPayload) {
+    if (
+      !exam ||
+      !paperItems.length ||
+      completedAttempt ||
+      submitting ||
+      gradingCode ||
+      pendingRetryPayload
+    ) {
       return;
     }
 
@@ -435,7 +558,6 @@ export function ActiveExamPage() {
       if (hasSubmittedRef.current) return;
       const now = Date.now();
 
-      // 1. Check section timer against wall-clock deadline
       if (hasSectionTimer && sectionDeadlineRef.current !== null) {
         const remainingSec = Math.max(
           0,
@@ -451,7 +573,6 @@ export function ActiveExamPage() {
         }
       }
 
-      // 2. Check per-question timer against wall-clock deadline
       const remainingQ = Math.max(
         0,
         Math.ceil((questionDeadlineRef.current - now) / 1000)
@@ -461,7 +582,7 @@ export function ActiveExamPage() {
         setTimeLeft(remainingQ);
       }
       if (remainingQ <= 0) {
-        advanceRef.current(true);
+        void advanceRef.current(true);
       }
     }, 250);
 
@@ -474,12 +595,15 @@ export function ActiveExamPage() {
     paperItems.length,
     completedAttempt,
     submitting,
+    gradingCode,
     pendingRetryPayload,
   ]);
 
-  // Keyboard selection shortcuts (1-4 / A-D to pick option, Enter to advance)
+  // MCQ keyboard selection shortcuts (disabled for coding questions so typing works naturally)
   useEffect(() => {
-    if (!isLockdownActive || !currentItem) return;
+    if (!isLockdownActive || !currentItem || currentItem.question.type === 'coding') {
+      return;
+    }
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -505,7 +629,7 @@ export function ActiveExamPage() {
 
       if (key === 'enter') {
         e.preventDefault();
-        advanceRef.current(false);
+        void advanceRef.current(false);
       }
     };
 
@@ -584,7 +708,11 @@ export function ActiveExamPage() {
     <div className="exam-locked flex min-h-screen flex-col bg-gradient-to-b from-slate-50 to-slate-100/70">
       {/* Distraction-free Exam Top Bar */}
       <header className="border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div
+          className={`mx-auto flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 ${
+            isCodingQuestion ? 'max-w-7xl' : 'max-w-4xl'
+          }`}
+        >
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
@@ -637,7 +765,6 @@ export function ActiveExamPage() {
           </div>
         </div>
 
-        {/* GPU-composited overall assessment progress strip */}
         <div className="h-1 w-full overflow-hidden bg-slate-100">
           <motion.div
             className="h-full w-full origin-left bg-slate-900"
@@ -648,7 +775,6 @@ export function ActiveExamPage() {
         </div>
       </header>
 
-      {/* Section Transition Notification Pill */}
       <AnimatePresence>
         {sectionBanner && (
           <motion.div
@@ -663,44 +789,95 @@ export function ActiveExamPage() {
         )}
       </AnimatePresence>
 
-      {/* Main Question Stage */}
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-8 sm:px-6">
+      {/* Main Stage (Expands cleanly for Split-Screen Coding IDE) */}
+      <main
+        className={`mx-auto flex w-full flex-1 flex-col justify-center px-4 py-6 sm:px-6 ${
+          isCodingQuestion ? 'max-w-7xl' : 'max-w-3xl'
+        }`}
+      >
         <AnimatePresence mode="wait">
-          <QuestionCard
-            key={currentItem.question.id}
-            question={currentItem.question}
-            questionNumber={currentIndex + 1}
-            selectedIndex={selectedIndex}
-            onSelect={(idx) => {
-              setSelectedIndex(idx);
-              selectedIndexRef.current = idx;
-            }}
-          />
+          {isCodingQuestion ? (
+            <Suspense
+              key={`suspense-${currentItem.question.id}`}
+              fallback={
+                <div className="flex h-80 items-center justify-center rounded-2xl border border-slate-200 bg-white text-sm text-slate-500">
+                  Loading live coding IDE...
+                </div>
+              }
+            >
+              <CodingConsoleCard
+                key={currentItem.question.id}
+                question={currentItem.question}
+                questionNumber={currentIndex + 1}
+                code={codeValue}
+                onCodeChange={(val) => {
+                  setCodeValue(val);
+                  codeValueRef.current = val;
+                }}
+                testResults={codingResults}
+                onTestResultsChange={(res) => {
+                  setCodingResults(res);
+                  codingResultsRef.current = res;
+                }}
+              />
+            </Suspense>
+          ) : (
+            <QuestionCard
+              key={currentItem.question.id}
+              question={currentItem.question}
+              questionNumber={currentIndex + 1}
+              selectedIndex={selectedIndex}
+              onSelect={(idx) => {
+                setSelectedIndex(idx);
+                selectedIndexRef.current = idx;
+              }}
+            />
+          )}
         </AnimatePresence>
 
         {/* Action Footer (Forward-only navigation) */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-slate-500">
             Candidate: <strong className="text-slate-700">{session.candidateName}</strong> •{' '}
-            Keys <kbd className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px]">A–D</kbd>{' '}
-            to select, <kbd className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd> to advance
+            {isCodingQuestion ? (
+              'Test your code before submitting • Forward-only navigation'
+            ) : (
+              <>
+                Keys{' '}
+                <kbd className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px]">
+                  A–D
+                </kbd>{' '}
+                to select,{' '}
+                <kbd className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px]">
+                  Enter
+                </kbd>{' '}
+                to advance
+              </>
+            )}
           </p>
 
           <motion.button
             type="button"
             whileTap={{ scale: 0.985 }}
-            disabled={submitting}
-            onClick={() => handleAdvanceQuestion(false)}
+            disabled={submitting || gradingCode}
+            onClick={() => void handleAdvanceQuestion(false)}
             className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-50"
           >
-            {isLastQuestion ? (
+            {gradingCode ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Grading Test Cases...</span>
+              </>
+            ) : isLastQuestion ? (
               <>
                 <CheckCheck className="h-4 w-4" />
                 <span>{submitting ? 'Submitting...' : 'Submit Exam'}</span>
               </>
             ) : (
               <>
-                <span>Lock & Next Question</span>
+                <span>
+                  {isCodingQuestion ? 'Submit Code & Next Question' : 'Lock & Next Question'}
+                </span>
                 <ArrowRight className="h-4 w-4" />
               </>
             )}

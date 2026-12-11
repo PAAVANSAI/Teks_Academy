@@ -14,8 +14,11 @@ import {
   ArrowUp,
   ArrowDown,
   Shuffle,
+  Code2,
 } from 'lucide-react';
 import {
+  CodingLanguage,
+  CodingTestCase,
   ExamDefinition,
   ExamQuestion,
   ExamSection,
@@ -24,6 +27,7 @@ import {
 import { DEFAULT_QUESTION_TIME_SECONDS } from '../data/sampleExams';
 import { slugifyExamId } from '../utils/formatters';
 import { normalizeSubjectPaper } from '../utils/examPaper';
+import { DEFAULT_STARTER_CODE } from '../utils/codeRunner';
 import {
   parseQuestionsFromFileContent,
   SAMPLE_CSV_TEMPLATE,
@@ -57,11 +61,39 @@ function createEmptyQuestion(sectionId: string, defaultTime: number): ExamQuesti
   return {
     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     sectionId,
+    type: 'mcq',
     question: '',
     options: ['', '', '', ''],
     correctIndex: 0,
     timeLimitSeconds: defaultTime,
     category: 'General',
+  };
+}
+
+function createEmptyCodingQuestion(
+  sectionId: string,
+  language: CodingLanguage = 'python'
+): ExamQuestion {
+  return {
+    id: `code_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    sectionId,
+    type: 'coding',
+    language,
+    question: '',
+    options: [],
+    correctIndex: 0,
+    starterCode: DEFAULT_STARTER_CODE[language],
+    solutionCode: '',
+    testCases: [
+      {
+        id: `tc_${Date.now()}_1`,
+        input: '',
+        expectedOutput: '',
+        isHidden: false,
+      },
+    ],
+    timeLimitSeconds: 180,
+    category: language === 'java' ? 'Java Coding' : 'Python Coding',
   };
 }
 
@@ -230,6 +262,63 @@ export function SubjectManagerModal({
     ]);
   };
 
+  const handleAddCodingQuestion = () => {
+    const targetSecId =
+      sectionFilter !== 'all'
+        ? sectionFilter
+        : sections[0]?.id ?? initialDefaultSec.id;
+    setQuestions((prev) => [
+      ...prev,
+      createEmptyCodingQuestion(targetSecId, 'python'),
+    ]);
+  };
+
+  const handleAddTestCase = (qId: string) => {
+    setQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        const nextCases: CodingTestCase[] = [
+          ...(q.testCases ?? []),
+          {
+            id: `tc_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            input: '',
+            expectedOutput: '',
+            isHidden: false,
+          },
+        ];
+        return { ...q, testCases: nextCases };
+      })
+    );
+  };
+
+  const handleUpdateTestCase = (
+    qId: string,
+    tcId: string,
+    patch: Partial<CodingTestCase>
+  ) => {
+    setQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        return {
+          ...q,
+          testCases: (q.testCases ?? []).map((tc) =>
+            tc.id === tcId ? { ...tc, ...patch } : tc
+          ),
+        };
+      })
+    );
+  };
+
+  const handleRemoveTestCase = (qId: string, tcId: string) => {
+    setQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== qId) return q;
+        const remaining = (q.testCases ?? []).filter((tc) => tc.id !== tcId);
+        return remaining.length > 0 ? { ...q, testCases: remaining } : q;
+      })
+    );
+  };
+
   const handleRemoveQuestion = (qId: string) => {
     if (questions.length <= 1) return;
     setQuestions((prev) => prev.filter((q) => q.id !== qId));
@@ -348,7 +437,16 @@ export function SubjectManagerModal({
         setActiveTab('questions');
         return;
       }
-      if (q.options.some((opt) => !opt.trim())) {
+      if (q.type === 'coding') {
+        const cases = q.testCases ?? [];
+        if (cases.length === 0 || cases.some((tc) => !tc.expectedOutput.trim())) {
+          setError(
+            `Coding Question ${i + 1} needs at least 1 test case with Expected Output.`
+          );
+          setActiveTab('questions');
+          return;
+        }
+      } else if (q.options.some((opt) => !opt.trim())) {
         setError(`All options in Question ${i + 1} must be filled in.`);
         setActiveTab('questions');
         return;
@@ -401,9 +499,11 @@ export function SubjectManagerModal({
         })),
         questions: questions.map((q) => ({
           ...q,
+          type: q.type === 'coding' ? 'coding' : 'mcq',
           question: q.question.trim(),
           category: q.category?.trim() || subjectName.trim(),
-          options: q.options.map((o) => o.trim()),
+          options: q.type === 'coding' ? [] : q.options.map((o) => o.trim()),
+          testCases: q.type === 'coding' ? q.testCases ?? [] : [],
           timeLimitSeconds: Math.max(5, Number(q.timeLimitSeconds) || defaultTime),
         })),
       };
@@ -953,14 +1053,24 @@ export function SubjectManagerModal({
                     </select>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleAddQuestion}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Question
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAddQuestion}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add MCQ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddCodingQuestion}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      Add Coding (Python / Java)
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-3">
@@ -974,6 +1084,46 @@ export function SubjectManagerModal({
                           <span className="font-mono text-xs font-bold text-slate-700">
                             Q{idx + 1}
                           </span>
+                          <select
+                            value={q.type === 'coding' ? 'coding' : 'mcq'}
+                            onChange={(e) => {
+                              const nextType = e.target.value as 'mcq' | 'coding';
+                              if (nextType === 'coding') {
+                                const lang: CodingLanguage =
+                                  q.language === 'java' ? 'java' : 'python';
+                                handleQuestionChange(q.id, {
+                                  type: 'coding',
+                                  language: lang,
+                                  starterCode:
+                                    q.starterCode || DEFAULT_STARTER_CODE[lang],
+                                  testCases:
+                                    q.testCases && q.testCases.length > 0
+                                      ? q.testCases
+                                      : [
+                                          {
+                                            id: `tc_${Date.now()}`,
+                                            input: '',
+                                            expectedOutput: '',
+                                            isHidden: false,
+                                          },
+                                        ],
+                                  timeLimitSeconds: Math.max(q.timeLimitSeconds, 180),
+                                });
+                              } else {
+                                handleQuestionChange(q.id, {
+                                  type: 'mcq',
+                                  options:
+                                    q.options.length >= 2
+                                      ? q.options
+                                      : ['', '', '', ''],
+                                });
+                              }
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                          >
+                            <option value="mcq">MCQ</option>
+                            <option value="coding">Coding</option>
+                          </select>
                           <select
                             value={q.sectionId}
                             onChange={(e) =>
@@ -1037,48 +1187,188 @@ export function SubjectManagerModal({
                         className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
                       />
 
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {q.options.map((opt, optIdx) => {
-                          const isCorrect = q.correctIndex === optIdx;
-                          return (
-                            <div
-                              key={optIdx}
-                              className={`flex items-center gap-2 rounded-lg border bg-white px-2.5 py-1.5 ${
-                                isCorrect
-                                  ? 'border-emerald-500 ring-1 ring-emerald-200'
-                                  : 'border-slate-200'
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleQuestionChange(q.id, { correctIndex: optIdx })
-                                }
-                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors ${
-                                  isCorrect
-                                    ? 'bg-emerald-600 text-white'
-                                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                                }`}
+                      {q.type === 'coding' ? (
+                        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-slate-700">
+                                Language:
+                              </span>
+                              <select
+                                value={q.language === 'java' ? 'java' : 'python'}
+                                onChange={(e) => {
+                                  const nextLang = e.target.value as CodingLanguage;
+                                  handleQuestionChange(q.id, {
+                                    language: nextLang,
+                                    starterCode: DEFAULT_STARTER_CODE[nextLang],
+                                  });
+                                }}
+                                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-900"
                               >
-                                {isCorrect ? (
-                                  <Check className="h-3.5 w-3.5" />
-                                ) : (
-                                  String.fromCharCode(65 + optIdx)
-                                )}
-                              </button>
-                              <input
-                                type="text"
-                                value={opt}
+                                <option value="python">Python 3 (In-Browser Wasm)</option>
+                                <option value="java">Java 15 (Cloud Compiler)</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600">
+                                Starter Code Template
+                              </label>
+                              <textarea
+                                rows={4}
+                                value={q.starterCode ?? ''}
                                 onChange={(e) =>
-                                  handleOptionChange(q.id, optIdx, e.target.value)
+                                  handleQuestionChange(q.id, {
+                                    starterCode: e.target.value,
+                                  })
                                 }
-                                placeholder={`Option ${String.fromCharCode(65 + optIdx)}`}
-                                className="w-full bg-transparent text-xs text-slate-900 focus:outline-none"
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-900 p-2.5 font-mono text-xs text-slate-100"
                               />
                             </div>
-                          );
-                        })}
-                      </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600">
+                                Reference Solution (Optional — for Student PDF Answer Key)
+                              </label>
+                              <textarea
+                                rows={4}
+                                value={q.solutionCode ?? ''}
+                                onChange={(e) =>
+                                  handleQuestionChange(q.id, {
+                                    solutionCode: e.target.value,
+                                  })
+                                }
+                                placeholder="Paste working solution for PDF Answer Key..."
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-900 p-2.5 font-mono text-xs text-emerald-200"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-slate-700">
+                                Test Cases ({(q.testCases ?? []).length})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleAddTestCase(q.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Add Test Case
+                              </button>
+                            </div>
+
+                            {(q.testCases ?? []).map((tc, tcIdx) => (
+                              <div
+                                key={tc.id}
+                                className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-12"
+                              >
+                                <div className="sm:col-span-5">
+                                  <span className="text-[10px] font-semibold uppercase text-slate-500">
+                                    #{tcIdx + 1} Input (stdin)
+                                  </span>
+                                  <textarea
+                                    rows={2}
+                                    value={tc.input}
+                                    onChange={(e) =>
+                                      handleUpdateTestCase(q.id, tc.id, {
+                                        input: e.target.value,
+                                      })
+                                    }
+                                    placeholder="e.g. 5&#10;1 2 3 4 6"
+                                    className="mt-0.5 w-full rounded border border-slate-200 bg-white p-1.5 font-mono text-[11px] text-slate-900"
+                                  />
+                                </div>
+                                <div className="sm:col-span-5">
+                                  <span className="text-[10px] font-semibold uppercase text-slate-500">
+                                    Expected Output *
+                                  </span>
+                                  <textarea
+                                    rows={2}
+                                    value={tc.expectedOutput}
+                                    onChange={(e) =>
+                                      handleUpdateTestCase(q.id, tc.id, {
+                                        expectedOutput: e.target.value,
+                                      })
+                                    }
+                                    placeholder="e.g. 12"
+                                    className="mt-0.5 w-full rounded border border-slate-200 bg-white p-1.5 font-mono text-[11px] text-slate-900"
+                                  />
+                                </div>
+                                <div className="flex flex-col items-end justify-between sm:col-span-2">
+                                  <label className="flex items-center gap-1 text-[11px] font-medium text-slate-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={tc.isHidden}
+                                      onChange={(e) =>
+                                        handleUpdateTestCase(q.id, tc.id, {
+                                          isHidden: e.target.checked,
+                                        })
+                                      }
+                                      className="accent-slate-900"
+                                    />
+                                    Hidden
+                                  </label>
+                                  {(q.testCases ?? []).length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveTestCase(q.id, tc.id)}
+                                      className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                    >
+                                      Remove
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {q.options.map((opt, optIdx) => {
+                            const isCorrect = q.correctIndex === optIdx;
+                            return (
+                              <div
+                                key={optIdx}
+                                className={`flex items-center gap-2 rounded-lg border bg-white px-2.5 py-1.5 ${
+                                  isCorrect
+                                    ? 'border-emerald-500 ring-1 ring-emerald-200'
+                                    : 'border-slate-200'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleQuestionChange(q.id, { correctIndex: optIdx })
+                                  }
+                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors ${
+                                    isCorrect
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                                  }`}
+                                >
+                                  {isCorrect ? (
+                                    <Check className="h-3.5 w-3.5" />
+                                  ) : (
+                                    String.fromCharCode(65 + optIdx)
+                                  )}
+                                </button>
+                                <input
+                                  type="text"
+                                  value={opt}
+                                  onChange={(e) =>
+                                    handleOptionChange(q.id, optIdx, e.target.value)
+                                  }
+                                  placeholder={`Option ${String.fromCharCode(65 + optIdx)}`}
+                                  className="w-full bg-transparent text-xs text-slate-900 focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

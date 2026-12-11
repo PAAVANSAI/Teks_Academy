@@ -2,12 +2,33 @@ export type SubmissionStatus = 'Completed' | 'Auto-Terminated';
 
 export type AdminRole = 'super_admin' | 'faculty';
 
+export type QuestionType = 'mcq' | 'coding';
+
+export type CodingLanguage = 'python' | 'java';
+
 export type ViolationReason =
   | 'Terminated: Tab Switch Detected'
   | 'Terminated: Exited Fullscreen'
   | 'Terminated: Window Focus Lost'
   | 'Terminated: Browser Navigation Attempted'
   | string;
+
+export interface CodingTestCase {
+  id: string;
+  input: string;
+  expectedOutput: string;
+  isHidden: boolean;
+}
+
+export interface TestCaseResult {
+  testCaseId: string;
+  isHidden: boolean;
+  passed: boolean;
+  input: string;
+  expectedOutput: string;
+  actualOutput: string;
+  error?: string;
+}
 
 export interface ExamSection {
   id: string;
@@ -21,9 +42,14 @@ export interface ExamSection {
 export interface ExamQuestion {
   id: string;
   sectionId: string;
+  type?: QuestionType; // defaults to 'mcq'
   question: string;
   options: string[];
   correctIndex: number;
+  language?: CodingLanguage;
+  starterCode?: string;
+  solutionCode?: string;
+  testCases?: CodingTestCase[];
   timeLimitSeconds: number; // default 60s
   category?: string;
 }
@@ -80,12 +106,19 @@ export interface SubjectPaper {
 
 export interface QuestionAnswerRecord {
   questionId: string;
+  questionType?: QuestionType;
   sectionId?: string;
   sectionTitle?: string;
   questionText: string;
   options: string[];
   selectedIndex: number | null;
   correctIndex: number;
+  codingLanguage?: CodingLanguage;
+  submittedCode?: string;
+  solutionCode?: string;
+  passedTests?: number;
+  totalTests?: number;
+  testResults?: TestCaseResult[];
   isCorrect: boolean;
   timeSpentSeconds: number;
   timeLimitSeconds: number;

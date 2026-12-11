@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   BookOpen,
   GraduationCap,
+  Code2,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import {
@@ -436,6 +437,7 @@ export function ExamLobbyPage() {
                     const subj = normalizeSubjectPaper(rawSubj);
                     const isSubjSelected = subj.id === selectedSubjectId;
                     const qCount = getEffectiveSubjectQuestionCount(subj);
+                    const hasCoding = subj.questions.some((q) => q.type === 'coding');
                     const avgSec =
                       subj.questions.reduce((acc, q) => acc + q.timeLimitSeconds, 0) /
                       Math.max(1, subj.questions.length);
@@ -511,6 +513,18 @@ export function ExamLobbyPage() {
                             <Clock className="h-3 w-3" />
                             {Math.round(avgSec)}s/Q
                           </span>
+                          {hasCoding && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
+                                isSubjSelected
+                                  ? 'bg-emerald-500/30 text-emerald-100'
+                                  : 'bg-emerald-50 text-emerald-700'
+                              }`}
+                            >
+                              <Code2 className="h-3 w-3" />
+                              Coding IDE
+                            </span>
+                          )}
                           {subj.maxAttemptsPerStudent && (
                             <span
                               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${

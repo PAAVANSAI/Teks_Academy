@@ -166,50 +166,71 @@ export function CandidateBreakdownModal({
                   </span>
                 </div>
 
-                <p className="mt-2.5 text-sm font-medium text-slate-900">
+                <p className="mt-2.5 whitespace-pre-wrap text-sm font-medium text-slate-900">
                   {ans.questionText}
                 </p>
 
-                <div className="mt-3 space-y-1.5">
-                  {ans.options.map((opt, optIdx) => {
-                    const isCandidateChoice = ans.selectedIndex === optIdx;
-                    const isCorrectChoice = ans.correctIndex === optIdx;
+                {ans.questionType === 'coding' ? (
+                  <div className="mt-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                        {ans.codingLanguage === 'java' ? 'Java' : 'Python 3'}
+                      </span>
+                      <span className="font-mono font-semibold text-slate-700">
+                        Test Cases Passed: {ans.passedTests ?? 0} / {ans.totalTests ?? 0}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Submitted Code
+                      </p>
+                      <pre className="max-h-56 overflow-auto rounded-xl bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                        {ans.submittedCode || '// No code submitted'}
+                      </pre>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-1.5">
+                    {ans.options.map((opt, optIdx) => {
+                      const isCandidateChoice = ans.selectedIndex === optIdx;
+                      const isCorrectChoice = ans.correctIndex === optIdx;
 
-                    let rowStyle = 'border-slate-100 bg-slate-50 text-slate-600';
-                    if (isCorrectChoice) {
-                      rowStyle =
-                        'border-emerald-200 bg-emerald-50 text-emerald-900 font-medium';
-                    } else if (isCandidateChoice && !ans.isCorrect) {
-                      rowStyle = 'border-rose-200 bg-rose-50 text-rose-900 font-medium';
-                    }
+                      let rowStyle = 'border-slate-100 bg-slate-50 text-slate-600';
+                      if (isCorrectChoice) {
+                        rowStyle =
+                          'border-emerald-200 bg-emerald-50 text-emerald-900 font-medium';
+                      } else if (isCandidateChoice && !ans.isCorrect) {
+                        rowStyle = 'border-rose-200 bg-rose-50 text-rose-900 font-medium';
+                      }
 
-                    return (
-                      <div
-                        key={optIdx}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${rowStyle}`}
-                      >
-                        <span>
-                          <strong className="mr-2 font-mono">
-                            {OPTION_LABELS[optIdx] ?? optIdx + 1}.
-                          </strong>
-                          {opt}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {isCandidateChoice && (
-                            <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-current/20">
-                              Selected
-                            </span>
-                          )}
-                          {isCorrectChoice && (
-                            <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                              Answer
-                            </span>
-                          )}
+                      return (
+                        <div
+                          key={optIdx}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${rowStyle}`}
+                        >
+                          <span>
+                            <strong className="mr-2 font-mono">
+                              {OPTION_LABELS[optIdx] ?? optIdx + 1}.
+                            </strong>
+                            {opt}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {isCandidateChoice && (
+                              <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-current/20">
+                                Selected
+                              </span>
+                            )}
+                            {isCorrectChoice && (
+                              <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                                Answer
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}

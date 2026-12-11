@@ -52,6 +52,13 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     role: 'faculty',
     label: 'Faculty — Python & DSA (Adds Qs & Checks Results)',
   },
+  {
+    email: 'vikram.coding@institute.demo',
+    password: 'faculty123',
+    displayName: 'Prof. Vikram Reddy',
+    role: 'faculty',
+    label: 'Faculty — Java & Python Coding Lab (Live IDE)',
+  },
 ];
 
 type AuthListener = (user: AdminUser | null) => void;
