@@ -29,8 +29,8 @@ import {
 } from '../types/exam';
 import { normalizeExamDefinition, normalizeSubjectPaper } from '../utils/examPaper';
 
-const DEMO_EXAMS_KEY = 'cloudassess_demo_exams_v2';
-const DEMO_SUBJECTS_KEY = 'cloudassess_demo_subjects_v2';
+const DEMO_EXAMS_KEY = 'cloudassess_demo_exams_v3';
+const DEMO_SUBJECTS_KEY = 'cloudassess_demo_subjects_v3';
 const DEMO_ATTEMPTS_KEY = 'cloudassess_demo_attempts_v2';
 const DEMO_FACULTY_DIR_KEY = 'cloudassess_demo_faculty_dir_v1';
 const LOCAL_ATTEMPT_LOCKS_KEY = 'cloudassess_attempt_locks_v2';
@@ -424,18 +424,45 @@ export async function deleteSubjectPaper(subjectId: string): Promise<void> {
 }
 
 export async function seedSampleExamsToFirestore(): Promise<void> {
-  // Remove superseded separate DS sample exam if previously seeded
-  try {
-    await deleteExam('ds-practical-assessment');
-  } catch {
-    // ignore if absent
+  cachedLobbyData = null;
+  const keepExamIds = new Set(SAMPLE_EXAMS.map((e) => e.id));
+  const keepSubjectIds = new Set(SAMPLE_SUBJECTS.map((s) => s.id));
+
+  if (isFirebaseConfigured && db) {
+    const [existingExamsSnap, existingSubjectsSnap] = await Promise.all([
+      getDocs(collection(db, 'exams')),
+      getDocs(collection(db, 'examSubjects')),
+    ]);
+
+    const refsToDelete = [
+      ...existingExamsSnap.docs.filter((d) => !keepExamIds.has(d.id)).map((d) => d.ref),
+      ...existingSubjectsSnap.docs
+        .filter((d) => !keepSubjectIds.has(d.id))
+        .map((d) => d.ref),
+    ];
+
+    for (let i = 0; i < refsToDelete.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const ref of refsToDelete.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    for (const exam of SAMPLE_EXAMS) {
+      await saveExam(exam);
+    }
+    for (const subject of SAMPLE_SUBJECTS) {
+      await saveSubjectPaper(subject);
+    }
+    for (const fac of SAMPLE_FACULTY_ACCOUNTS) {
+      await saveFacultyAccount(fac);
+    }
+    return;
   }
-  for (const exam of SAMPLE_EXAMS) {
-    await saveExam(exam);
-  }
-  for (const subject of SAMPLE_SUBJECTS) {
-    await saveSubjectPaper(subject);
-  }
+
+  writeDemoExams(SAMPLE_EXAMS.map(normalizeExamDefinition));
+  writeDemoSubjects(SAMPLE_SUBJECTS.map(normalizeSubjectPaper));
   for (const fac of SAMPLE_FACULTY_ACCOUNTS) {
     await saveFacultyAccount(fac);
   }

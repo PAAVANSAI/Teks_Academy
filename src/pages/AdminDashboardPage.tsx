@@ -423,7 +423,7 @@ export function AdminDashboardPage() {
       setIsExamFallback(false);
       setIsSubjectFallback(false);
       showNotice(
-        'Loaded "TCRA (Teks Career Readiness Assessment)" with Python, Java, AWS, and Data Science (Akshith Kumar)!'
+        'Loaded "TCRA" with single subject "AWS & Linux Fundamentals" (40 MCQs, 100 Marks) and removed other exams/papers!'
       );
       setActiveTab('subjects');
     } finally {
@@ -828,7 +828,7 @@ export function AdminDashboardPage() {
                 Your Firestore database does not have TCRA exams/subjects saved yet.
               </p>
               <p className="text-xs text-slate-500">
-                Click &ldquo;Seed TCRA Exam &amp; Papers&rdquo; to load TCRA (Python, Java, AWS, and Data Science by Akshith Kumar).
+                Click &ldquo;Seed TCRA Exam &amp; Papers&rdquo; to load TCRA with AWS &amp; Linux Fundamentals (40 MCQs, 100 Marks).
               </p>
             </div>
             <button

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "stress:400": "node scripts/stress-test-400.mjs"
   },
   "dependencies": {
     "@codemirror/lang-java": "^6.0.3",
